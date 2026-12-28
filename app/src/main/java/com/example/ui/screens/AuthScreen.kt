@@ -55,7 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -273,38 +273,43 @@ fun AuthScreen(
         modifier = modifier
             .fillMaxSize()
             .background(ObsidianBlack)
-            .drawBehind {
-                // Soft radial lime-green glow in the upper center
+            .drawWithCache {
                 val centerOffset = Offset(size.width * 0.5f, size.height * 0.30f)
                 val primaryRadius = size.width * 0.88f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            NeonLime.copy(alpha = glowPulse),
-                            NeonLime.copy(alpha = glowPulse * 0.36f),
-                            NeonLime.copy(alpha = glowPulse * 0.08f),
-                            Color.Transparent
-                        ),
+                val primaryBrush = Brush.radialGradient(
+                    colors = listOf(
+                        NeonLime,
+                        NeonLime.copy(alpha = 0.36f),
+                        NeonLime.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = centerOffset,
+                    radius = primaryRadius
+                )
+                val rimCenter = Offset(size.width * 0.5f, -size.height * 0.04f)
+                val rimRadius = size.width * 0.65f
+                val rimBrush = Brush.radialGradient(
+                    colors = listOf(
+                        NeonLime.copy(alpha = 0.45f),
+                        Color.Transparent
+                    ),
+                    center = rimCenter,
+                    radius = rimRadius
+                )
+                onDrawBehind {
+                    drawCircle(
+                        brush = primaryBrush,
+                        radius = primaryRadius,
                         center = centerOffset,
-                        radius = primaryRadius
-                    ),
-                    radius = primaryRadius,
-                    center = centerOffset
-                )
-
-                // Subtle top edge rim glow
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            NeonLime.copy(alpha = glowPulse * 0.45f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.5f, -size.height * 0.04f),
-                        radius = size.width * 0.65f
-                    ),
-                    radius = size.width * 0.65f,
-                    center = Offset(size.width * 0.5f, -size.height * 0.04f)
-                )
+                        alpha = glowPulse
+                    )
+                    drawCircle(
+                        brush = rimBrush,
+                        radius = rimRadius,
+                        center = rimCenter,
+                        alpha = glowPulse
+                    )
+                }
             }
     ) {
         // Floating glassmorphic gaming icon tiles behind the foreground content
@@ -362,12 +367,20 @@ fun AuthScreen(
                 Box(
                     modifier = Modifier
                         .size(11.dp)
-                        .shadow(
-                            elevation = 10.dp,
-                            shape = RoundedCornerShape(3.dp),
-                            ambientColor = NeonLime,
-                            spotColor = NeonLime
-                        )
+                        .drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        NeonLime.copy(alpha = 0.55f),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = size.maxDimension * 1.45f
+                                ),
+                                radius = size.maxDimension * 1.45f,
+                                center = center
+                            )
+                        }
                         .clip(RoundedCornerShape(3.dp))
                         .background(AuthPrimaryGreen)
                 )
@@ -452,12 +465,6 @@ fun AuthScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
-                        .shadow(
-                            elevation = 20.dp,
-                            shape = RoundedCornerShape(14.dp),
-                            ambientColor = NeonLime.copy(alpha = 0.50f),
-                            spotColor = NeonLime.copy(alpha = 0.50f)
-                        )
                         .testTag("google_sign_in_button")
                 ) {
                     if (isLoading) {
@@ -531,19 +538,24 @@ private fun FloatingGlassIconTile(
             }
             .then(
                 if (spec.isHero) {
-                    Modifier.shadow(
-                        elevation = 28.dp,
-                        shape = shape,
-                        ambientColor = NeonLime.copy(alpha = 0.40f),
-                        spotColor = NeonLime.copy(alpha = 0.45f)
-                    )
+                    Modifier.drawBehind {
+                        val haloRadius = size.maxDimension * 0.92f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    NeonLime.copy(alpha = 0.28f),
+                                    NeonLime.copy(alpha = 0.08f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = haloRadius
+                            ),
+                            radius = haloRadius,
+                            center = center
+                        )
+                    }
                 } else {
-                    Modifier.shadow(
-                        elevation = 14.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = 0.65f),
-                        spotColor = if (spec.useLimeIcon) NeonLime.copy(alpha = 0.22f) else Color.Black
-                    )
+                    Modifier
                 }
             )
             .clip(shape)

@@ -63,12 +63,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.os.Build
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -180,25 +178,18 @@ fun GameCoverArtwork(
             .background(backdropBaseColor)
     ) {
         if (!imageUrl.isNullOrBlank()) {
-            // Subtle blurred backdrop of the exact same artwork fills mismatched aspect ratios cleanly
-            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(18.dp)
-            } else {
-                Modifier
-            }
+            // Downsampled bilinear backdrop gives a silky soft blur across all API levels without RenderEffect stalls
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(imageUrl)
                     .addHeader("User-Agent", userAgent)
-                    .size(96, 96)
-                    .crossfade(true)
+                    .size(40, 40)
+                    .crossfade(false)
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(blurModifier)
+                modifier = Modifier.fillMaxSize()
             )
             Box(
                 modifier = Modifier

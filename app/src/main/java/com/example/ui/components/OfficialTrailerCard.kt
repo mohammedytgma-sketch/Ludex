@@ -56,8 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import android.os.Build
-import androidx.compose.ui.draw.blur
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -376,25 +374,18 @@ private fun TrailerPreviewImage(
 ) {
     val context = LocalContext.current
     if (!previewImageUrl.isNullOrBlank()) {
-        val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Modifier.blur(18.dp)
-        } else {
-            Modifier
-        }
         Box(
             modifier = modifier.background(Color(0xFF0C0F14))
         ) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(previewImageUrl)
-                    .size(96, 96)
-                    .crossfade(true)
+                    .size(40, 40)
+                    .crossfade(false)
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(blurModifier)
+                modifier = Modifier.fillMaxSize()
             )
             Box(
                 modifier = Modifier

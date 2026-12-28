@@ -399,7 +399,7 @@ class LudexViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Recommendations failed", e)
                 _recommendationsState.value = RecommendationsUiState.Error(
-                    e.localizedMessage ?: "Unable to generate recommendations right now."
+                    formatAiError(e, "Unable to generate recommendations right now.")
                 )
             }
         }
@@ -434,7 +434,7 @@ class LudexViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Deep-dive guide failed for $gameTitle", e)
                 _deepDiveState.value = DeepDiveUiState.Error(
-                    e.localizedMessage ?: "Unable to generate deep-dive guide right now."
+                    formatAiError(e, "Unable to generate deep-dive guide right now.")
                 )
             }
         }
@@ -568,7 +568,7 @@ class LudexViewModel(
                 Log.e(TAG, "Search failed for $query", e)
                 _searchState.value = SearchUiState.Error(
                     displayLabel,
-                    e.localizedMessage ?: "Unable to fetch games right now."
+                    formatAiError(e, "Unable to fetch games right now.")
                 )
             }
         }
@@ -633,7 +633,7 @@ class LudexViewModel(
                 Log.e(TAG, "Dossier failed for $cleanTitle", e)
                 _detailState.value = DetailUiState.Error(
                     cleanTitle,
-                    e.localizedMessage ?: "Could not load details for $cleanTitle."
+                    formatAiError(e, "Could not load details for $cleanTitle.")
                 )
             }
         }
@@ -746,10 +746,21 @@ class LudexViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Q&A failed", e)
-                _qaError.value = e.localizedMessage ?: "Failed to answer question."
+                _qaError.value = formatAiError(e, "Failed to answer question.")
             } finally {
                 _qaLoading.value = false
             }
+        }
+    }
+
+    private fun formatAiError(e: Exception, fallback: String): String {
+        val raw = e.localizedMessage ?: e.message.orEmpty()
+        val lower = raw.lowercase()
+        return if ("app check" in lower || "attestation" in lower || "403" in lower) {
+            "App Check verification was rejected by Firebase AI Logic on this device/build. " +
+                "Because enforcement is server-side, sideloaded APKs or emulators without a registered debug token or valid reCAPTCHA key cannot bypass it."
+        } else {
+            raw.ifBlank { fallback }
         }
     }
 

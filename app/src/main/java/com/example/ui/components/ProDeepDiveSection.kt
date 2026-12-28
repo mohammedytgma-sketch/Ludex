@@ -35,7 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -71,7 +71,7 @@ fun ProDeepDiveSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .blur(12.dp),
+                    .alpha(0.28f),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
@@ -186,12 +186,12 @@ fun ProDeepDiveSection(
                 }
             }
 
-            // Scrim for pre-API 31 clarity where Modifier.blur is a no-op
+            // Soft scrim obscures preview cleanly on all API levels without GPU RenderEffect stalls
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.72f))
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.80f))
             )
 
             // Centered Upgrade to Pro floating card
