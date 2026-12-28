@@ -1,0 +1,143 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPastOrNowTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.themeMode is string && data.themeMode in ['SYSTEM', 'DARK', 'LIGHT'] &&
+        (!('isPro' in data) || data.isPro is bool) &&
+        (!('accentTheme' in data) || (data.accentTheme is string && data.accentTheme in ['LIME', 'CYAN', 'AMBER', 'VIOLET'])) &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedGame(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.releaseDate is string && data.releaseDate.size() <= 60 &&
+        data.releaseYear is string && data.releaseYear.size() <= 12 &&
+        data.developer is string && data.developer.size() <= 120 &&
+        data.primaryGenre is string && data.primaryGenre.size() <= 60 &&
+        data.genres is list && data.genres.size() <= 8 && (data.genres.size() == 0 || data.genres[0] is string) &&
+        data.platforms is list && data.platforms.size() <= 12 && (data.platforms.size() == 0 || data.platforms[0] is string) &&
+        (!('criticScore' in data) || data.criticScore == null || (data.criticScore is int && data.criticScore >= 1 && data.criticScore <= 100)) &&
+        (!('userScore' in data) || data.userScore == null || (data.userScore is number && data.userScore >= 0 && data.userScore <= 10)) &&
+        data.shortSummary is string && data.shortSummary.size() <= 500 &&
+        data.bookmarked is bool &&
+        (!('customList' in data) || (data.customList is string && data.customList.size() <= 40)) &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt) &&
+        isValidPastOrNowTimestamp(data.lastViewedAt);
+    }
+
+    function isValidSearchHistory(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.query is string && data.query.size() >= 1 && data.query.size() <= 160 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'themeMode', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'themeMode', 'isPro', 'accentTheme', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'themeMode', 'isPro', 'accentTheme', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /savedGames/{gameId} {
+        allow get: if isOwner(userId) && isValidId(gameId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(gameId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'releaseDate', 'releaseYear', 'developer',
+            'primaryGenre', 'genres', 'platforms', 'shortSummary',
+            'bookmarked', 'createdAt', 'updatedAt', 'lastViewedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'releaseDate', 'releaseYear', 'developer',
+            'primaryGenre', 'genres', 'platforms', 'criticScore', 'userScore',
+            'shortSummary', 'bookmarked', 'customList', 'createdAt', 'updatedAt', 'lastViewedAt'
+          ]) &&
+          isValidSavedGame(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(gameId) &&
+          isValidSavedGame(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'releaseDate', 'releaseYear', 'developer', 'primaryGenre',
+            'genres', 'platforms', 'criticScore', 'userScore', 'shortSummary',
+            'bookmarked', 'customList', 'updatedAt', 'lastViewedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(gameId);
+      }
+
+      match /searchHistory/{searchId} {
+        allow get: if isOwner(userId) && isValidId(searchId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(searchId) &&
+          incoming().keys().hasAll(['userId', 'query', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'query', 'createdAt', 'updatedAt']) &&
+          isValidSearchHistory(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(searchId) &&
+          isValidSearchHistory(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['query', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(searchId);
+      }
+    }
+  }
+}

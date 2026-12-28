@@ -1,0 +1,6 @@
+{
+  "name": "Ludex",
+  "description": "Discover any video game with ratings, release dates, critic and player reviews, platforms, and detailed breakdowns.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

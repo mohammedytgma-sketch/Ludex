@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-ludex-8a36287e-b29e-4be2-bdb4-7d98ad755ddb</string>
+    <string name="recaptcha_site_key" translatable="false">6LeLdlIuAAAAALXov2ePy9aSJOF6BNeswu_v-YDa</string>
+</resources>

@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User preferences and theme mode stored under their UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["SYSTEM", "DARK", "LIGHT"],
+          "description": "Preferred app appearance mode."
+        },
+        "isPro": {
+          "type": "boolean",
+          "description": "Whether the user has an active Ludex Pro subscription (preview-toggleable until server webhook billing is attached)."
+        },
+        "accentTheme": {
+          "type": "string",
+          "enum": ["LIME", "CYAN", "AMBER", "VIOLET"],
+          "description": "Selected accent color palette (Pro unlocks CYAN, AMBER, and VIOLET)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "themeMode", "createdAt", "updatedAt"]
+    },
+    "SavedGameRecord": {
+      "title": "SavedGameRecord",
+      "description": "A bookmarked or recently inspected game synced to the user's cloud library.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this record."
+        },
+        "title": {
+          "type": "string",
+          "description": "Official video game title."
+        },
+        "releaseDate": {
+          "type": "string",
+          "description": "Formatted release date or TBA."
+        },
+        "releaseYear": {
+          "type": "string",
+          "description": "Four-digit release year or TBA."
+        },
+        "developer": {
+          "type": "string",
+          "description": "Primary developer studio."
+        },
+        "primaryGenre": {
+          "type": "string",
+          "description": "Primary genre label."
+        },
+        "genres": {
+          "type": "array",
+          "description": "Bounded list of up to 8 genre strings."
+        },
+        "platforms": {
+          "type": "array",
+          "description": "Bounded list of up to 12 platform strings."
+        },
+        "criticScore": {
+          "type": "integer",
+          "description": "Optional aggregate critic score 1-100."
+        },
+        "userScore": {
+          "type": "number",
+          "description": "Optional aggregate player score 0-10."
+        },
+        "shortSummary": {
+          "type": "string",
+          "description": "Short game synopsis."
+        },
+        "bookmarked": {
+          "type": "boolean",
+          "description": "Whether this game is actively bookmarked by the user."
+        },
+        "customList": {
+          "type": "string",
+          "description": "Optional Pro custom list name (e.g. Wishlist, Playing, Completed)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        },
+        "lastViewedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest view via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "releaseDate",
+        "releaseYear",
+        "developer",
+        "primaryGenre",
+        "genres",
+        "platforms",
+        "shortSummary",
+        "bookmarked",
+        "createdAt",
+        "updatedAt",
+        "lastViewedAt"
+      ]
+    },
+    "SearchHistoryEntry": {
+      "title": "SearchHistoryEntry",
+      "description": "A user search query synced for quick access across devices.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this search history item."
+        },
+        "query": {
+          "type": "string",
+          "description": "Trimmed search query string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "query", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Per-user profile and theme preferences."
+    },
+    "/users/{userId}/savedGames/{gameId}": {
+      "schema": { "$ref": "SavedGameRecord" },
+      "description": "Per-user bookmarked games and recently viewed game history."
+    },
+    "/users/{userId}/searchHistory/{searchId}": {
+      "schema": { "$ref": "SearchHistoryEntry" },
+      "description": "Per-user recent search queries."
+    }
+  }
+}

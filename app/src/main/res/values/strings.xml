@@ -1,0 +1,185 @@
+<resources>
+    <string name="app_name">Ludex</string>
+
+    <!-- Navigation -->
+    <string name="nav_discover">Discover</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_saved">Saved</string>
+    <string name="nav_profile">Profile</string>
+
+    <!-- Theme & Settings -->
+    <string name="theme_toggle_cd">Appearance settings</string>
+    <string name="theme_sheet_title">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_subtitle">Choose how Ludex looks on your device.</string>
+
+    <!-- Discover Screen -->
+    <string name="discover_eyebrow">GAME ENCYCLOPEDIA</string>
+    <string name="discover_hero_title">Every game, rated &amp; distilled.</string>
+    <string name="discover_hero_subtitle">Search any title for release dates, critic consensus, player scores, and honest reviews.</string>
+    <string name="discover_search_cta">Look up any game…</string>
+    <string name="discover_section_curated">Featured Picks</string>
+    <string name="discover_section_recent">Recently Viewed</string>
+    <string name="discover_section_genres">Explore by Genre</string>
+    <string name="discover_genre_rpg_title">Action &amp; RPG</string>
+    <string name="discover_genre_rpg_sub">Expansive worlds &amp; epics</string>
+    <string name="discover_genre_scifi_title">Sci-Fi &amp; Indie</string>
+    <string name="discover_genre_scifi_sub">Bold ideas &amp; craft</string>
+    <string name="discover_section_top_rated">Critically Acclaimed</string>
+    <string name="discover_view_details">Inspect</string>
+
+    <!-- Search Screen -->
+    <string name="search_title">Search</string>
+    <string name="search_placeholder">Enter any game title (e.g. Elden Ring)…</string>
+    <string name="search_clear_cd">Clear search</string>
+    <string name="search_submit_cd">Search game</string>
+    <string name="search_empty_title">Find any game</string>
+    <string name="search_empty_subtitle">Type a title to pull ratings, release date, platforms, synopsis, pros &amp; cons, and critic reviews.</string>
+    <string name="search_recent_label">Recent Searches</string>
+    <string name="search_clear_history">Clear</string>
+    <string name="search_suggested_label">Try Looking Up</string>
+    <string name="search_loading_title">Researching %1$s…</string>
+    <string name="search_loading_subtitle">Gathering ratings, release history, and review consensus.</string>
+    <string name="search_results_label">Matching Titles</string>
+    <string name="search_error_title">Could not load game info</string>
+    <string name="search_retry">Try Again</string>
+    <string name="search_direct_lookup">Lookup “%1$s”</string>
+    <string name="search_filter_all">All</string>
+
+    <!-- Saved / Library Screen -->
+    <string name="saved_title">Saved</string>
+    <string name="saved_subtitle_count">%1$d bookmarked titles</string>
+    <string name="saved_empty_title">Your library is quiet</string>
+    <string name="saved_empty_subtitle">Bookmark any game you inspect to keep its ratings, release date, and reviews handy offline.</string>
+    <string name="saved_explore_cta">Discover Games</string>
+    <string name="saved_tab_bookmarks">Bookmarked</string>
+    <string name="saved_tab_history">History</string>
+    <string name="saved_remove_cd">Remove bookmark</string>
+    <string name="saved_history_empty">Games you look up appear here for instant offline access.</string>
+
+    <!-- Game Detail Screen -->
+    <string name="detail_back_cd">Back</string>
+    <string name="detail_bookmark_add_cd">Bookmark game</string>
+    <string name="detail_bookmark_remove_cd">Remove bookmark</string>
+    <string name="detail_refresh_cd">Refresh details</string>
+    <string name="detail_share_cd">Share game summary</string>
+    <string name="detail_critic_score">CRITIC</string>
+    <string name="detail_user_score">PLAYER</string>
+    <string name="detail_release_date">RELEASE</string>
+    <string name="detail_playtime">PLAYTIME</string>
+    <string name="detail_section_overview">Overview</string>
+    <string name="detail_section_info">Details</string>
+    <string name="detail_section_platforms">Platforms</string>
+    <string name="detail_section_verdict">What Works &amp; What Doesn’t</string>
+    <string name="detail_pros_label">Highlights</string>
+    <string name="detail_cons_label">Drawbacks</string>
+    <string name="detail_section_reviews">Reviews &amp; Consensus</string>
+    <string name="detail_section_similar">Similar Games</string>
+    <string name="detail_section_ask">Ask About This Game</string>
+    <string name="detail_ask_placeholder">Ask about endings, DLC, difficulty, tips…</string>
+    <string name="detail_ask_send_cd">Send question</string>
+    <string name="detail_ask_button">Ask</string>
+    <string name="detail_label_developer">Developer</string>
+    <string name="detail_label_publisher">Publisher</string>
+    <string name="detail_label_genres">Genres</string>
+    <string name="detail_label_modes">Modes</string>
+    <string name="detail_label_age_rating">Age Rating</string>
+    <string name="detail_label_engine">Engine / Series</string>
+    <string name="detail_critic_badge">Critic</string>
+    <string name="detail_player_badge">Player</string>
+    <string name="detail_score_acclaim">Universal Acclaim</string>
+    <string name="detail_score_favorable">Generally Favorable</string>
+    <string name="detail_score_mixed">Mixed Reception</string>
+    <string name="detail_score_low">Critical Reception</string>
+    <string name="detail_score_tbd">Score Pending</string>
+    <string name="detail_cached_badge">Offline Cache</string>
+    <string name="detail_ai_note">Ratings &amp; review summaries are generated with AI from public consensus and may differ from live storefront scores.</string>
+    <string name="detail_loading_title">Compiling dossier…</string>
+    <string name="detail_loading_sub">Fetching release info, scores, and critic reviews for %1$s.</string>
+    <string name="detail_error_action">Retry</string>
+    <string name="detail_rating_distribution">Review Sentiment</string>
+    <string name="detail_sentiment_positive">Positive</string>
+    <string name="detail_sentiment_mixed">Mixed</string>
+    <string name="detail_sentiment_negative">Negative</string>
+
+    <!-- Auth & Cloud Sync -->
+    <string name="auth_title">Sign in to Ludex</string>
+    <string name="auth_subtitle">Sync your bookmarked games, history, searches, and theme across every device.</string>
+    <string name="auth_google_button">Sign in with Google</string>
+    <string name="auth_signing_in">Signing in…</string>
+    <string name="auth_privacy_note">Your library is private to your Google account and backed by Cloud Firestore.</string>
+    <string name="auth_slide_1_tag">ENCYCLOPEDIA</string>
+    <string name="auth_slide_1_title">Explore Every Game</string>
+    <string name="auth_slide_1_subtitle">PC, Console &amp; Mobile encyclopedia</string>
+    <string name="auth_slide_2_tag">GUIDES &amp; MEDIA</string>
+    <string name="auth_slide_2_title">AI Guides &amp; Trailers</string>
+    <string name="auth_slide_2_subtitle">Instant walkthroughs and builds</string>
+    <string name="auth_slide_3_tag">CLOUD SYNC</string>
+    <string name="auth_slide_3_title">Sync Your Library</string>
+    <string name="auth_slide_3_subtitle">Save and track your games everywhere</string>
+    <string name="auth_slide_indicator_cd">Go to slide %1$d</string>
+    <string name="account_section_title">Account</string>
+    <string name="account_sign_out">Sign Out</string>
+    <string name="account_synced_badge">Cloud Synced</string>
+    <string name="sync_error_dismiss">Dismiss</string>
+
+    <!-- Ludex Pro -->
+    <string name="pro_upgrade_cta">Upgrade to Pro</string>
+    <string name="pro_header_cta">Upgrade</string>
+    <string name="pro_badge_label">PRO</string>
+    <string name="pro_active_label">Ludex Pro Active</string>
+    <string name="pro_free_label">Free Plan</string>
+    <string name="pro_manage_cta">Manage</string>
+    <string name="pro_sheet_title">Upgrade to Ludex Pro</string>
+    <string name="pro_sheet_subtitle">Unlock unlimited bookmarks, deep-dive lore guides, tailored AI picks, and custom palettes.</string>
+    <string name="pro_sheet_title_active">You’re on Ludex Pro</string>
+    <string name="pro_sheet_subtitle_active">All Pro features are unlocked on your account and synced via Cloud Firestore.</string>
+    <string name="pro_close_cd">Close subscription modal</string>
+    <string name="pro_accent_section_title">Accent Palette</string>
+    <string name="pro_saved_limit_badge">%1$d / %2$d free saves</string>
+    <string name="pro_saved_unlimited_badge">%1$d saved · Unlimited Pro</string>
+    <string name="pro_saved_limit_reason">Free plans include up to %1$d bookmarked games. Upgrade to Ludex Pro for unlimited saved games.</string>
+    <string name="pro_recs_section_title">AI Picks For You</string>
+    <string name="pro_recs_locked_title">Tailored picks from your saved list</string>
+    <string name="pro_recs_locked_sub">Get personalized game recommendations similar to what you bookmark and play.</string>
+    <string name="pro_recs_generate_cta">Generate My Picks</string>
+    <string name="pro_recs_refresh_cta">Refresh Picks</string>
+    <string name="pro_lore_section_title">Pro Guide &amp; Lore</string>
+    <string name="pro_lore_locked_title">Unlock Pro Guide &amp; Lore</string>
+    <string name="pro_lore_locked_sub">Get AI-generated tips, best builds, boss strategies, and lore summaries for every game.</string>
+    <string name="pro_lore_generate_cta">Generate Pro Guide</string>
+
+    <!-- Profile Screen -->
+    <string name="profile_title">Profile</string>
+    <string name="profile_subtitle">Account, membership &amp; preferences</string>
+    <string name="profile_membership_pro">Ludex Pro Member</string>
+    <string name="profile_membership_free">Free Plan</string>
+    <string name="profile_upgrade_license_cta">Upgrade / License Key</string>
+    <string name="profile_manage_pro_cta">Manage Pro Membership</string>
+    <string name="profile_stats_title">Library Stats</string>
+    <string name="profile_stat_saved">Saved Games</string>
+    <string name="profile_stat_lists">Custom Lists</string>
+    <string name="profile_settings_title">App Settings</string>
+    <string name="profile_appearance_label">Appearance</string>
+    <string name="profile_accent_label">Accent Palette</string>
+    <string name="profile_history_label">Viewing History</string>
+    <string name="profile_guest_title">Not signed in</string>
+    <string name="profile_guest_subtitle">Sign in with Google to sync saved games, custom lists, and membership status.</string>
+
+    <!-- Official Trailer -->
+    <string name="detail_trailer_title">Official Trailer</string>
+    <string name="detail_trailer_play_cd">Play official trailer</string>
+    <string name="detail_trailer_close_cd">Close trailer player</string>
+    <string name="detail_trailer_loading">Loading trailer…</string>
+    <string name="detail_trailer_ready">Tap to play in-app</string>
+    <string name="detail_trailer_tap_youtube">Tap to watch on YouTube</string>
+    <string name="detail_trailer_open_youtube">Open Trailer on YouTube</string>
+    <string name="detail_trailer_watch_backup">Watch on YouTube</string>
+    <string name="detail_trailer_unavailable">Trailer preview unavailable right now.</string>
+    <string name="detail_trailer_retry">Retry</string>
+    <string name="detail_trailer_play_in_app">Play Official Trailer</string>
+    <string name="detail_trailer_watch_official_yt">Watch Official Trailer on YouTube</string>
+    <string name="detail_trailer_buffering">Buffering trailer…</string>
+</resources>
