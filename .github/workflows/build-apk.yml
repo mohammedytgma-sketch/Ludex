@@ -17,6 +17,14 @@ jobs:
           distribution: 'temurin'
       - name: Generate debug keystore
         run: keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Create google-services.json
+        run: |
+          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
+            echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > app/google-services.json
+          else
+            mkdir -p app/src/main/res/values
+            echo '<?xml version="1.0" encoding="utf-8"?><resources><string name="default_web_client_id" translatable="false">dummy-client-id</string></resources>' > app/src/main/res/values/google-services-fallback.xml
+          fi
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
       - name: Build Debug APK
