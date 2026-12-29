@@ -13,6 +13,7 @@ import com.example.model.AppTab
 import com.example.model.DealsUiState
 import com.example.model.DeepDiveUiState
 import com.example.model.DetailUiState
+import com.example.model.DeviceOptimizerUiState
 import com.example.model.GameDealsInfo
 import com.example.model.GameDeepDiveGuide
 import com.example.model.GameDossier
@@ -21,7 +22,9 @@ import com.example.model.PlatformFilter
 import com.example.model.QaMessage
 import com.example.model.RecommendationsUiState
 import com.example.model.SavedFilter
+import com.example.model.SearchSortOption
 import com.example.model.SearchUiState
+import com.example.model.applyGenreAndSort
 import com.example.model.isMobileGame
 import com.example.model.normalizeGameId
 import com.example.ui.components.DefaultCustomLists
@@ -31,6 +34,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +77,16 @@ class LudexViewModel(
     val isPro: StateFlow<Boolean> = themePreferences.isProCached
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val aiCoachUsedToday: StateFlow<Int> = themePreferences.aiCoachUsedToday
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val aiCoachRemainingToday: StateFlow<Int> = kotlinx.coroutines.flow.combine(
+        isPro,
+        aiCoachUsedToday
+    ) { pro, used ->
+        if (pro) Int.MAX_VALUE else (SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT - used).coerceAtLeast(0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT)
+
     private val _isUpdatingPro = MutableStateFlow(false)
     val isUpdatingPro: StateFlow<Boolean> = _isUpdatingPro.asStateFlow()
 
@@ -95,6 +109,12 @@ class LudexViewModel(
 
     private val dealsCache = mutableMapOf<String, GameDealsInfo>()
 
+    val offlineSavedGuideIds: StateFlow<Set<String>> = themePreferences.offlineSavedGuideIds
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private val _deviceOptimizerState = MutableStateFlow<DeviceOptimizerUiState>(DeviceOptimizerUiState.Idle)
+    val deviceOptimizerState: StateFlow<DeviceOptimizerUiState> = _deviceOptimizerState.asStateFlow()
+
     private val _selectedCustomList = MutableStateFlow("All")
     val selectedCustomList: StateFlow<String> = _selectedCustomList.asStateFlow()
 
@@ -110,6 +130,14 @@ class LudexViewModel(
 
     private val artworkSemaphore = Semaphore(4)
     private val attemptedArtworkIds: MutableSet<String> =
+        Collections.synchronizedSet(mutableSetOf())
+    private val reportedFailedArtworkKeys: MutableSet<String> =
+        Collections.synchronizedSet(mutableSetOf())
+    private val artworkFallbackAttempts: MutableMap<String, Int> =
+        Collections.synchronizedMap(mutableMapOf())
+
+    private val dossierPrefetchSemaphore = Semaphore(1)
+    private val prefetchedDossierIds: MutableSet<String> =
         Collections.synchronizedSet(mutableSetOf())
 
     private val _syncError = MutableStateFlow<String?>(null)
@@ -135,7 +163,7 @@ class LudexViewModel(
         .map { list ->
             (DefaultCustomLists + list.map { it.customList })
                 .map { it.trim() }
-                .filter { it.isNotEmpty() }
+                .filter { it.isNotEmpty() && !it.equals("playing", ignoreCase = true) }
                 .distinctBy { it.lowercase() }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DefaultCustomLists)
@@ -167,14 +195,47 @@ class LudexViewModel(
     private val _searchState = MutableStateFlow<SearchUiState>(SearchUiState.Idle)
     val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
 
+    private val _autocompleteSuggestions = MutableStateFlow<List<GameSummary>>(emptyList())
+    val autocompleteSuggestions: StateFlow<List<GameSummary>> = _autocompleteSuggestions.asStateFlow()
+
+    private val _autocompleteLoading = MutableStateFlow(false)
+    val autocompleteLoading: StateFlow<Boolean> = _autocompleteLoading.asStateFlow()
+
+    private val discoverPageByFilter = mutableMapOf<PlatformFilter, Int>()
+    private val discoverExtraByFilter = mutableMapOf<PlatformFilter, List<GameSummary>>()
+    private val discoverHasMoreByFilter = mutableMapOf<PlatformFilter, Boolean>()
+
+    private val _discoverExtraGames = MutableStateFlow<List<GameSummary>>(emptyList())
+    val discoverExtraGames: StateFlow<List<GameSummary>> = _discoverExtraGames.asStateFlow()
+
+    private val _discoverLoadingMore = MutableStateFlow(false)
+    val discoverLoadingMore: StateFlow<Boolean> = _discoverLoadingMore.asStateFlow()
+
+    private val _discoverHasMore = MutableStateFlow(true)
+    val discoverHasMore: StateFlow<Boolean> = _discoverHasMore.asStateFlow()
+
+    private val _discoverLoadMoreError = MutableStateFlow<String?>(null)
+    val discoverLoadMoreError: StateFlow<String?> = _discoverLoadMoreError.asStateFlow()
+
     private val _discoverPlatformFilter = MutableStateFlow(PlatformFilter.ALL)
     val discoverPlatformFilter: StateFlow<PlatformFilter> = _discoverPlatformFilter.asStateFlow()
 
     private val _searchPlatformFilter = MutableStateFlow(PlatformFilter.ALL)
     val searchPlatformFilter: StateFlow<PlatformFilter> = _searchPlatformFilter.asStateFlow()
 
+    private val _selectedGenreFilter = MutableStateFlow("All")
+    val selectedGenreFilter: StateFlow<String> = _selectedGenreFilter.asStateFlow()
+
+    private val _selectedSortOption = MutableStateFlow(SearchSortOption.RELEASE_DATE)
+    val selectedSortOption: StateFlow<SearchSortOption> = _selectedSortOption.asStateFlow()
+
+    private var rawSearchResults: List<GameSummary> = emptyList()
+
     private val _selectedGameTitle = MutableStateFlow<String?>(null)
     val selectedGameTitle: StateFlow<String?> = _selectedGameTitle.asStateFlow()
+
+    private val _selectedGamePreview = MutableStateFlow<GameSummary?>(null)
+    val selectedGamePreview: StateFlow<GameSummary?> = _selectedGamePreview.asStateFlow()
 
     private val _detailState = MutableStateFlow<DetailUiState>(DetailUiState.Idle)
     val detailState: StateFlow<DetailUiState> = _detailState.asStateFlow()
@@ -195,10 +256,15 @@ class LudexViewModel(
     val showThemeSheet: StateFlow<Boolean> = _showThemeSheet.asStateFlow()
 
     private var searchJob: Job? = null
+    private var loadMoreSearchJob: Job? = null
+    private var autocompleteJob: Job? = null
+    private var discoverMoreJob: Job? = null
+    private var lastSearchRawQuery: String? = null
     private var detailJob: Job? = null
     private var bookmarkObserverJob: Job? = null
     private var qaJob: Job? = null
     private var deepDiveJob: Job? = null
+    private var deviceOptJob: Job? = null
     private var dealsJob: Job? = null
     private var recJob: Job? = null
 
@@ -238,6 +304,9 @@ class LudexViewModel(
                 }
         }
         viewModelScope.launch {
+            repository.purgeOutdatedArtworkCache()
+            attemptedArtworkIds.clear()
+            delay(200)
             com.example.data.CuratedCatalog.featuredGames.forEach { game ->
                 requestArtwork(game.title)
             }
@@ -250,24 +319,123 @@ class LudexViewModel(
                 list.forEach { game -> requestArtwork(game.title) }
             }
         }
+        viewModelScope.launch {
+            delay(1_500)
+            prefetchDiscoverTopGames(_discoverPlatformFilter.value)
+        }
     }
 
-    fun requestArtwork(title: String) {
+    private fun prefetchDiscoverTopGames(filter: PlatformFilter) {
+        val topTitles = when (filter) {
+            PlatformFilter.MOBILE -> com.example.data.CuratedCatalog.mobileGames.take(3).map { it.title }
+            PlatformFilter.ALL, PlatformFilter.PC_CONSOLE ->
+                com.example.data.CuratedCatalog.featuredGames.take(3).map { it.title }
+        }
+        prefetchGameDossiers(topTitles)
+    }
+
+    fun prefetchGameDossiers(titles: List<String>) {
+        val candidates = titles
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { normalizeGameId(it) }
+            .take(3)
+        if (candidates.isEmpty()) return
+
+        viewModelScope.launch {
+            for (title in candidates) {
+                val gameId = normalizeGameId(title)
+                if (repository.getCachedDossierSync(title) != null) continue
+                if (!prefetchedDossierIds.add(gameId)) continue
+                dossierPrefetchSemaphore.withPermit {
+                    try {
+                        if (!repository.hasCachedDossier(title)) {
+                            repository.prefetchGameDossier(title)
+                        } else {
+                            // Warm into memory cache so tapping opens in 0ms
+                            repository.prefetchGameDossier(title)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Allow retry later if transient prefetch failed
+                        prefetchedDossierIds.remove(gameId)
+                        Log.d(TAG, "Background prefetch skipped for $title: ${e.message}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolvePreviewSummary(title: String): GameSummary? {
+        val targetId = normalizeGameId(title)
+        val searchItems = (_searchState.value as? SearchUiState.Results)?.items.orEmpty()
+        val recItems = (_recommendationsState.value as? RecommendationsUiState.Success)
+            ?.items?.map { it.summary }.orEmpty()
+        val pools = sequenceOf(
+            _autocompleteSuggestions.value,
+            searchItems,
+            _discoverExtraGames.value,
+            recItems,
+            recentGames.value,
+            com.example.data.CuratedCatalog.featuredGames,
+            com.example.data.CuratedCatalog.mobileGames
+        )
+        for (pool in pools) {
+            pool.firstOrNull { normalizeGameId(it.title) == targetId }?.let { return it }
+        }
+        return null
+    }
+
+    fun requestArtwork(title: String, forceRetryMiss: Boolean = false) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
         val gameId = normalizeGameId(cleanTitle)
         if (!artworkUrls.value[gameId].isNullOrBlank()) return
+        if (forceRetryMiss) {
+            attemptedArtworkIds.remove(gameId)
+        }
         if (!attemptedArtworkIds.add(gameId)) return
 
         viewModelScope.launch {
             artworkSemaphore.withPermit {
                 try {
-                    repository.resolveCoverArtwork(cleanTitle)
+                    repository.resolveCoverArtwork(cleanTitle, forceRefresh = forceRetryMiss)
                 } catch (e: CancellationException) {
                     attemptedArtworkIds.remove(gameId)
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Cover art fetch failed for '$cleanTitle': ${e.message}")
+                }
+            }
+        }
+    }
+
+    fun reportArtworkLoadFailure(title: String, failedUrl: String) {
+        val cleanTitle = title.trim()
+        val cleanUrl = failedUrl.trim()
+        if (cleanTitle.isEmpty() || cleanUrl.isEmpty()) return
+        val gameId = normalizeGameId(cleanTitle)
+        val failKey = "$gameId::$cleanUrl"
+        if (!reportedFailedArtworkKeys.add(failKey)) return
+
+        val attempts = synchronized(artworkFallbackAttempts) {
+            val next = (artworkFallbackAttempts[gameId] ?: 0) + 1
+            if (next > 5) return
+            artworkFallbackAttempts[gameId] = next
+            next
+        }
+
+        viewModelScope.launch {
+            artworkSemaphore.withPermit {
+                try {
+                    val replacement = repository.resolveFallbackArtwork(cleanTitle, cleanUrl)
+                    Log.d(TAG, "Artwork fallback #$attempts for '$cleanTitle' -> ${replacement ?: "none"}")
+                } catch (e: CancellationException) {
+                    reportedFailedArtworkKeys.remove(failKey)
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Artwork fallback failed for '$cleanTitle': ${e.message}")
                 }
             }
         }
@@ -415,6 +583,11 @@ class LudexViewModel(
             _deepDiveState.value = DeepDiveUiState.Success(cached)
             return
         }
+        repository.getCachedGuideSync(gameTitle)?.let { memGuide ->
+            deepDiveCache[gameId] = memGuide
+            _deepDiveState.value = DeepDiveUiState.Success(memGuide)
+            return
+        }
         deepDiveJob?.cancel()
         deepDiveJob = viewModelScope.launch {
             _deepDiveState.value = DeepDiveUiState.Loading
@@ -435,6 +608,69 @@ class LudexViewModel(
                 Log.e(TAG, "Deep-dive guide failed for $gameTitle", e)
                 _deepDiveState.value = DeepDiveUiState.Error(
                     formatAiError(e, "Unable to generate deep-dive guide right now.")
+                )
+            }
+        }
+    }
+
+    fun toggleSaveGuideOffline(gameTitle: String) {
+        if (!isPro.value) {
+            openPaywall("Save full AI guides offline for zero-internet access with Ludex Pro.")
+            return
+        }
+        val cleanTitle = gameTitle.trim()
+        if (cleanTitle.isEmpty()) return
+        val gameId = normalizeGameId(cleanTitle)
+        val currentlySaved = gameId in offlineSavedGuideIds.value
+        viewModelScope.launch {
+            if (currentlySaved) {
+                themePreferences.setGuideSavedOffline(gameId, false)
+            } else {
+                val guide = (_deepDiveState.value as? DeepDiveUiState.Success)?.guide
+                    ?: deepDiveCache[gameId]
+                    ?: repository.getCachedGuideSync(cleanTitle)
+                    ?: repository.getCachedGuide(cleanTitle)
+                if (guide != null) {
+                    repository.saveGuideOffline(cleanTitle, guide)
+                    themePreferences.setGuideSavedOffline(gameId, true)
+                } else {
+                    _syncError.value = "Generate the AI guide first before saving it offline."
+                }
+            }
+        }
+    }
+
+    fun optimizeForDevice(deviceName: String) {
+        if (!isPro.value) {
+            openPaywall("Device FPS & graphics settings optimization is exclusive to Ludex Pro.")
+            return
+        }
+        val cleanDevice = deviceName.trim()
+        val dossier = (_detailState.value as? DetailUiState.Success)?.dossier ?: return
+        if (cleanDevice.isEmpty()) return
+
+        deviceOptJob?.cancel()
+        deviceOptJob = viewModelScope.launch {
+            _deviceOptimizerState.value = DeviceOptimizerUiState.Loading
+            try {
+                val result = repository.fetchDeviceOptimization(
+                    gameTitle = dossier.title,
+                    deviceName = cleanDevice,
+                    gameGenres = dossier.genres,
+                    gamePlatforms = dossier.platforms
+                )
+                _deviceOptimizerState.value = DeviceOptimizerUiState.Success(result)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Device optimization timed out for ${dossier.title} on $cleanDevice", e)
+                _deviceOptimizerState.value = DeviceOptimizerUiState.Error(
+                    "Settings optimization timed out. Please try again."
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Device optimization failed for ${dossier.title} on $cleanDevice", e)
+                _deviceOptimizerState.value = DeviceOptimizerUiState.Error(
+                    formatAiError(e, "Unable to optimize settings for $cleanDevice right now.")
                 )
             }
         }
@@ -478,7 +714,7 @@ class LudexViewModel(
 
     fun assignCustomList(gameId: String, listName: String) {
         if (!isPro.value) {
-            openPaywall("Custom lists like Wishlist, Playing, and Completed are included with Ludex Pro.")
+            openPaywall("Organize games into Playing Now, Completed, Wishlist, and Dropped lists with Ludex Pro.")
             return
         }
         viewModelScope.launch {
@@ -492,12 +728,129 @@ class LudexViewModel(
         _searchQuery.value = query
         if (query.isBlank() && _activeGenreChip.value == null) {
             searchJob?.cancel()
+            loadMoreSearchJob?.cancel()
+            dismissAutocomplete()
+            lastSearchRawQuery = null
+            _searchState.value = SearchUiState.Idle
+            return
+        }
+        triggerAutocomplete(query, _searchPlatformFilter.value)
+    }
+
+    fun dismissAutocomplete() {
+        autocompleteJob?.cancel()
+        _autocompleteSuggestions.value = emptyList()
+        _autocompleteLoading.value = false
+    }
+
+    private fun triggerAutocomplete(rawQuery: String, filter: PlatformFilter) {
+        autocompleteJob?.cancel()
+        val trimmed = rawQuery.trim()
+        if (trimmed.length < 2) {
+            _autocompleteSuggestions.value = emptyList()
+            _autocompleteLoading.value = false
+            return
+        }
+        val localMatches = findLocalAutocompleteMatches(trimmed, filter)
+            .applyGenreAndSort("All", SearchSortOption.RELEASE_DATE)
+        _autocompleteSuggestions.value = localMatches.take(6)
+        localMatches.take(6).forEach { requestArtwork(it.title) }
+
+        autocompleteJob = viewModelScope.launch {
+            _autocompleteLoading.value = true
+            try {
+                delay(300)
+                val remoteMatches = repository.fetchAutocompleteSuggestions(trimmed, filter)
+                val merged = (remoteMatches + localMatches)
+                    .distinctBy { normalizeGameId(it.title) }
+                    .applyGenreAndSort("All", SearchSortOption.RELEASE_DATE)
+                    .take(6)
+                if (_searchQuery.value.trim().equals(trimmed, ignoreCase = true) &&
+                    _searchPlatformFilter.value == filter
+                ) {
+                    _autocompleteSuggestions.value = merged
+                    merged.forEach { requestArtwork(it.title) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "Autocomplete lookup failed for '$trimmed': ${e.message}")
+            } finally {
+                _autocompleteLoading.value = false
+            }
+        }
+    }
+
+    private fun findLocalAutocompleteMatches(
+        query: String,
+        filter: PlatformFilter
+    ): List<GameSummary> {
+        val needle = query.lowercase()
+        val pool = (com.example.data.CuratedCatalog.featuredGames +
+            com.example.data.CuratedCatalog.mobileGames +
+            recentGames.value)
+            .distinctBy { normalizeGameId(it.title) }
+            .filter { game ->
+                when (filter) {
+                    PlatformFilter.ALL -> true
+                    PlatformFilter.PC_CONSOLE -> !game.isMobileGame()
+                    PlatformFilter.MOBILE -> game.isMobileGame()
+                }
+            }
+        val prefixMatches = pool.filter { it.title.lowercase().startsWith(needle) }
+        val containsMatches = pool.filter { game ->
+            val lowerTitle = game.title.lowercase()
+            !lowerTitle.startsWith(needle) && (
+                needle in lowerTitle ||
+                    needle in game.developer.lowercase() ||
+                    needle in game.primaryGenre.lowercase() ||
+                    buildAcronym(game.title).startsWith(needle)
+                )
+        }
+        return (prefixMatches + containsMatches).take(6)
+    }
+
+    private fun buildAcronym(title: String): String =
+        title.split(Regex("[\\s:\\-]+"))
+            .mapNotNull { it.firstOrNull()?.lowercaseChar() }
+            .joinToString("")
+
+    fun applySearchFilters(genre: String, sort: SearchSortOption) {
+        val cleanGenre = genre.ifBlank { "All" }
+        _selectedGenreFilter.value = cleanGenre
+        _selectedSortOption.value = sort
+        val currentState = _searchState.value
+        val activeQuery = _searchQuery.value.trim()
+
+        if (currentState is SearchUiState.Results && rawSearchResults.isNotEmpty()) {
+            val filtered = rawSearchResults.applyGenreAndSort(
+                genreFilter = cleanGenre,
+                sortOption = sort,
+                relevanceQuery = lastSearchRawQuery ?: currentState.query
+            )
+            if (filtered.isNotEmpty() || cleanGenre.equals("All", ignoreCase = true)) {
+                _searchState.value = currentState.copy(items = filtered)
+                return
+            }
+        }
+
+        if (!cleanGenre.equals("All", ignoreCase = true)) {
+            _activeGenreChip.value = cleanGenre
+            _searchQuery.value = cleanGenre
+            runSearch("genre:$cleanGenre", displayLabel = cleanGenre, platformFilter = _searchPlatformFilter.value)
+        } else if (activeQuery.isEmpty()) {
+            _activeGenreChip.value = null
+            rawSearchResults = emptyList()
             _searchState.value = SearchUiState.Idle
         }
     }
 
     fun clearSearch() {
         searchJob?.cancel()
+        loadMoreSearchJob?.cancel()
+        dismissAutocomplete()
+        lastSearchRawQuery = null
+        rawSearchResults = emptyList()
         _searchQuery.value = ""
         _activeGenreChip.value = null
         _searchState.value = SearchUiState.Idle
@@ -508,7 +861,72 @@ class LudexViewModel(
     }
 
     fun selectDiscoverPlatformFilter(filter: PlatformFilter) {
+        if (_discoverPlatformFilter.value == filter) return
         _discoverPlatformFilter.value = filter
+        discoverMoreJob?.cancel()
+        _discoverLoadingMore.value = false
+        _discoverLoadMoreError.value = null
+        _discoverExtraGames.value = discoverExtraByFilter[filter].orEmpty()
+        _discoverHasMore.value = discoverHasMoreByFilter[filter] ?: true
+        prefetchDiscoverTopGames(filter)
+    }
+
+    fun loadMoreDiscoverGames() {
+        if (_discoverLoadingMore.value) return
+        val filter = _discoverPlatformFilter.value
+        if (discoverHasMoreByFilter[filter] == false) return
+        val baseList = when (filter) {
+            PlatformFilter.MOBILE -> com.example.data.CuratedCatalog.mobileGames
+            PlatformFilter.ALL, PlatformFilter.PC_CONSOLE -> com.example.data.CuratedCatalog.featuredGames
+        }
+        val currentExtras = discoverExtraByFilter[filter].orEmpty()
+        val alreadyShown = baseList + currentExtras
+        val alreadyIds = alreadyShown.map { normalizeGameId(it.title) }.toSet()
+        val nextPage = (discoverPageByFilter[filter] ?: 1) + 1
+
+        discoverMoreJob?.cancel()
+        discoverMoreJob = viewModelScope.launch {
+            _discoverLoadingMore.value = true
+            _discoverLoadMoreError.value = null
+            try {
+                val fetched = repository.searchGames(
+                    query = "discover:",
+                    platformFilter = filter,
+                    forceRefresh = true,
+                    page = nextPage,
+                    excludeTitles = alreadyShown.map { it.title }
+                )
+                val added = fetched
+                    .distinctBy { normalizeGameId(it.title) }
+                    .filter { normalizeGameId(it.title) !in alreadyIds }
+                val updatedExtras = currentExtras + added
+                val hasMore = added.isNotEmpty()
+                discoverPageByFilter[filter] = nextPage
+                discoverExtraByFilter[filter] = updatedExtras
+                discoverHasMoreByFilter[filter] = hasMore
+                if (_discoverPlatformFilter.value == filter) {
+                    _discoverExtraGames.value = updatedExtras
+                    _discoverHasMore.value = hasMore
+                }
+                added.forEach { requestArtwork(it.title) }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Load more discover timed out", e)
+                if (_discoverPlatformFilter.value == filter) {
+                    _discoverLoadMoreError.value = "Request timed out. Tap to retry."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Load more discover failed", e)
+                if (_discoverPlatformFilter.value == filter) {
+                    _discoverLoadMoreError.value = formatAiError(e, "Could not load more games.")
+                }
+            } finally {
+                if (_discoverPlatformFilter.value == filter) {
+                    _discoverLoadingMore.value = false
+                }
+            }
+        }
     }
 
     fun selectSearchPlatformFilter(filter: PlatformFilter) {
@@ -521,11 +939,14 @@ class LudexViewModel(
             } else if (currentQuery.isNotEmpty()) {
                 runSearch(currentQuery, displayLabel = currentQuery, platformFilter = filter)
             }
+        } else if (currentQuery.length >= 2) {
+            triggerAutocomplete(currentQuery, filter)
         }
     }
 
     fun browseByGenre(genre: String) {
         _activeTab.value = AppTab.SEARCH
+        dismissAutocomplete()
         _searchQuery.value = genre
         _activeGenreChip.value = genre
         val filter = if (genre.equals("Mobile", ignoreCase = true)) {
@@ -539,6 +960,7 @@ class LudexViewModel(
     fun submitSearch(rawQuery: String = _searchQuery.value) {
         val trimmed = rawQuery.trim()
         if (trimmed.isEmpty()) return
+        dismissAutocomplete()
         _searchQuery.value = trimmed
         _activeGenreChip.value = null
         runSearch(trimmed, displayLabel = trimmed, platformFilter = _searchPlatformFilter.value)
@@ -550,12 +972,59 @@ class LudexViewModel(
         platformFilter: PlatformFilter = _searchPlatformFilter.value
     ) {
         searchJob?.cancel()
+        loadMoreSearchJob?.cancel()
+        dismissAutocomplete()
+        lastSearchRawQuery = query
+        val memHit = repository.getCachedSearchSync(query, platformFilter)
+        if (memHit != null) {
+            rawSearchResults = memHit
+            val displayItems = memHit.applyGenreAndSort(
+                genreFilter = _selectedGenreFilter.value,
+                sortOption = _selectedSortOption.value,
+                relevanceQuery = query
+            )
+            _searchState.value = SearchUiState.Results(
+                query = displayLabel,
+                items = displayItems,
+                page = 1,
+                isLoadingMore = false,
+                hasMore = memHit.isNotEmpty(),
+                loadMoreError = null
+            )
+            memHit.forEach { game -> requestArtwork(game.title) }
+            viewModelScope.launch {
+                delay(400)
+                prefetchGameDossiers(displayItems.take(3).map { it.title })
+            }
+            return
+        }
         searchJob = viewModelScope.launch {
             _searchState.value = SearchUiState.Loading(displayLabel)
             try {
-                val results = repository.searchGames(query, platformFilter = platformFilter)
-                _searchState.value = SearchUiState.Results(displayLabel, results)
+                val results = repository.searchGames(
+                    query = query,
+                    platformFilter = platformFilter,
+                    page = 1
+                )
+                rawSearchResults = results
+                val displayItems = results.applyGenreAndSort(
+                    genreFilter = _selectedGenreFilter.value,
+                    sortOption = _selectedSortOption.value,
+                    relevanceQuery = query
+                )
+                _searchState.value = SearchUiState.Results(
+                    query = displayLabel,
+                    items = displayItems,
+                    page = 1,
+                    isLoadingMore = false,
+                    hasMore = results.isNotEmpty(),
+                    loadMoreError = null
+                )
                 results.forEach { game -> requestArtwork(game.title) }
+                viewModelScope.launch {
+                    delay(400)
+                    prefetchGameDossiers(displayItems.take(3).map { it.title })
+                }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Search timed out for $query", e)
                 _searchState.value = SearchUiState.Error(
@@ -570,6 +1039,71 @@ class LudexViewModel(
                     displayLabel,
                     formatAiError(e, "Unable to fetch games right now.")
                 )
+            }
+        }
+    }
+
+    fun loadMoreSearchResults() {
+        val current = _searchState.value as? SearchUiState.Results ?: return
+        if (current.isLoadingMore || !current.hasMore) return
+        val rawQuery = lastSearchRawQuery ?: current.query
+        val filter = _searchPlatformFilter.value
+        val nextPage = current.page + 1
+        val alreadyPool = if (rawSearchResults.isNotEmpty()) rawSearchResults else current.items
+        val alreadyIds = alreadyPool.map { normalizeGameId(it.title) }.toSet()
+
+        loadMoreSearchJob?.cancel()
+        _searchState.value = current.copy(isLoadingMore = true, loadMoreError = null)
+        loadMoreSearchJob = viewModelScope.launch {
+            try {
+                val fetched = repository.searchGames(
+                    query = rawQuery,
+                    platformFilter = filter,
+                    forceRefresh = true,
+                    page = nextPage,
+                    excludeTitles = alreadyPool.map { it.title }
+                )
+                val added = fetched
+                    .distinctBy { normalizeGameId(it.title) }
+                    .filter { normalizeGameId(it.title) !in alreadyIds }
+                val latest = _searchState.value as? SearchUiState.Results ?: return@launch
+                if (latest.query == current.query) {
+                    val combinedRaw = alreadyPool + added
+                    rawSearchResults = combinedRaw
+                    val displayItems = combinedRaw.applyGenreAndSort(
+                        genreFilter = _selectedGenreFilter.value,
+                        sortOption = _selectedSortOption.value,
+                        relevanceQuery = rawQuery
+                    )
+                    _searchState.value = latest.copy(
+                        items = displayItems,
+                        page = nextPage,
+                        isLoadingMore = false,
+                        hasMore = added.isNotEmpty(),
+                        loadMoreError = null
+                    )
+                    added.forEach { requestArtwork(it.title) }
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Load more search timed out for $rawQuery", e)
+                val latest = _searchState.value as? SearchUiState.Results ?: return@launch
+                if (latest.query == current.query) {
+                    _searchState.value = latest.copy(
+                        isLoadingMore = false,
+                        loadMoreError = "Request timed out. Tap to retry."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Load more search failed for $rawQuery", e)
+                val latest = _searchState.value as? SearchUiState.Results ?: return@launch
+                if (latest.query == current.query) {
+                    _searchState.value = latest.copy(
+                        isLoadingMore = false,
+                        loadMoreError = formatAiError(e, "Could not load more games.")
+                    )
+                }
             }
         }
     }
@@ -590,10 +1124,12 @@ class LudexViewModel(
         }
     }
 
-    fun openGame(title: String, forceRefresh: Boolean = false) {
+    fun openGame(title: String, forceRefresh: Boolean = false, preview: GameSummary? = null) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
+        dismissAutocomplete()
         _selectedGameTitle.value = cleanTitle
+        _selectedGamePreview.value = preview ?: resolvePreviewSummary(cleanTitle)
         _qaMessages.value = emptyList()
         _qaError.value = null
         qaJob?.cancel()
@@ -601,15 +1137,57 @@ class LudexViewModel(
 
         val initialId = normalizeGameId(cleanTitle)
         deepDiveJob?.cancel()
+        deviceOptJob?.cancel()
         dealsJob?.cancel()
-        _deepDiveState.value = deepDiveCache[initialId]?.let { DeepDiveUiState.Success(it) }
-            ?: DeepDiveUiState.Idle
+        _deviceOptimizerState.value = DeviceOptimizerUiState.Idle
+
+        val memGuide = deepDiveCache[initialId] ?: repository.getCachedGuideSync(cleanTitle)
+        if (memGuide != null) {
+            deepDiveCache[initialId] = memGuide
+            _deepDiveState.value = DeepDiveUiState.Success(memGuide)
+        } else {
+            _deepDiveState.value = DeepDiveUiState.Idle
+            viewModelScope.launch {
+                val diskGuide = repository.getCachedGuide(cleanTitle)
+                if (diskGuide != null && normalizeGameId(_selectedGameTitle.value.orEmpty()) == initialId) {
+                    deepDiveCache[initialId] = diskGuide
+                    if (_deepDiveState.value is DeepDiveUiState.Idle) {
+                        _deepDiveState.value = DeepDiveUiState.Success(diskGuide)
+                    }
+                }
+            }
+        }
+
         _dealsState.value = dealsCache[initialId]?.let { DealsUiState.Success(it) }
             ?: DealsUiState.Idle
-        requestArtwork(cleanTitle)
+        requestArtwork(cleanTitle, forceRetryMiss = true)
         observeBookmarkForGame(initialId)
 
         detailJob?.cancel()
+
+        // Fast-path: display in-memory cached dossier on frame 0 with zero shimmer flicker
+        if (!forceRefresh) {
+            val memDossier = repository.getCachedDossierSync(cleanTitle)
+            if (memDossier != null) {
+                if (memDossier.id != initialId) {
+                    observeBookmarkForGame(memDossier.id)
+                }
+                _detailState.value = DetailUiState.Success(memDossier.copy(isFromCache = true))
+                if (isPro.value) {
+                    loadGameDeals(memDossier.title)
+                }
+                viewModelScope.launch {
+                    try {
+                        repository.getGameDossier(cleanTitle, forceRefresh = false)
+                        repository.syncViewedGameToCloud(memDossier)
+                    } catch (_: Exception) {
+                        // Background touch/sync failure should never disrupt instant cached view
+                    }
+                }
+                return
+            }
+        }
+
         detailJob = viewModelScope.launch {
             _detailState.value = DetailUiState.Loading(cleanTitle)
             try {
@@ -620,6 +1198,14 @@ class LudexViewModel(
                 _detailState.value = DetailUiState.Success(dossier)
                 if (isPro.value) {
                     loadGameDeals(dossier.title)
+                }
+                // Sync to Firestore asynchronously without blocking detail rendering
+                viewModelScope.launch {
+                    try {
+                        repository.syncViewedGameToCloud(dossier)
+                    } catch (_: Exception) {
+                        // Best-effort background sync
+                    }
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Dossier timed out for $cleanTitle", e)
@@ -652,11 +1238,14 @@ class LudexViewModel(
         detailJob?.cancel()
         qaJob?.cancel()
         deepDiveJob?.cancel()
+        deviceOptJob?.cancel()
         dealsJob?.cancel()
         bookmarkObserverJob?.cancel()
         _selectedGameTitle.value = null
+        _selectedGamePreview.value = null
         _detailState.value = DetailUiState.Idle
         _deepDiveState.value = DeepDiveUiState.Idle
+        _deviceOptimizerState.value = DeviceOptimizerUiState.Idle
         _dealsState.value = DealsUiState.Idle
         _qaMessages.value = emptyList()
         _qaError.value = null
@@ -695,10 +1284,39 @@ class LudexViewModel(
         }
     }
 
+    fun clearQaChat() {
+        qaJob?.cancel()
+        _qaMessages.value = emptyList()
+        _qaError.value = null
+        _qaLoading.value = false
+    }
+
+    fun retryLastQaQuestion() {
+        val lastUserQuestion = _qaMessages.value.lastOrNull { it.isUser }?.text ?: return
+        if (_qaLoading.value) return
+        // Remove trailing unanswered user message so retry doesn't duplicate it
+        val trimmed = if (_qaMessages.value.lastOrNull()?.isUser == true) {
+            _qaMessages.value.dropLast(1)
+        } else {
+            _qaMessages.value
+        }
+        _qaMessages.value = trimmed
+        askQuestion(lastUserQuestion)
+    }
+
     fun askQuestion(rawQuestion: String) {
         val question = rawQuestion.trim()
         val dossier = (_detailState.value as? DetailUiState.Success)?.dossier ?: return
         if (question.isEmpty() || _qaLoading.value) return
+
+        val currentIsPro = isPro.value
+        if (!currentIsPro && aiCoachUsedToday.value >= SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT) {
+            openPaywall(
+                "You've used all ${SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT} free AI Game Coach questions for today. " +
+                    "Upgrade to Ludex Pro for unlimited questions and priority fast responses."
+            )
+            return
+        }
 
         val priorHistory = _qaMessages.value.map { it.isUser to it.text }
         val userMsg = QaMessage(id = UUID.randomUUID().toString(), isUser = true, text = question)
@@ -715,14 +1333,19 @@ class LudexViewModel(
                 val fullText = repository.askAboutGame(
                     gameTitle = dossier.title,
                     question = question,
-                    history = priorHistory
+                    history = priorHistory,
+                    gameGenres = dossier.genres,
+                    gamePlatforms = dossier.platforms,
+                    releaseYear = dossier.releaseYear,
+                    isPro = currentIsPro
                 ) { partial ->
                     if (!insertedPlaceholder) {
                         insertedPlaceholder = true
                         _qaMessages.value = _qaMessages.value + QaMessage(
                             id = assistantMsgId,
                             isUser = false,
-                            text = partial
+                            text = partial,
+                            isPriority = currentIsPro
                         )
                     } else {
                         _qaMessages.value = _qaMessages.value.map { msg ->
@@ -734,9 +1357,16 @@ class LudexViewModel(
                     _qaMessages.value = _qaMessages.value + QaMessage(
                         id = assistantMsgId,
                         isUser = false,
-                        text = fullText
+                        text = fullText,
+                        isPriority = currentIsPro
                     )
-                } else if (fullText.isBlank()) {
+                }
+                if (fullText.isNotBlank()) {
+                    // Only count toward the daily free quota once an answer actually succeeds
+                    if (!currentIsPro) {
+                        themePreferences.recordAiCoachQuestionAsked()
+                    }
+                } else {
                     _qaError.value = "Received an empty answer. Please rephrase your question."
                 }
             } catch (e: TimeoutCancellationException) {
@@ -754,13 +1384,28 @@ class LudexViewModel(
     }
 
     private fun formatAiError(e: Exception, fallback: String): String {
-        val raw = e.localizedMessage ?: e.message.orEmpty()
-        val lower = raw.lowercase()
-        return if ("app check" in lower || "attestation" in lower || "403" in lower) {
-            "App Check verification was rejected by Firebase AI Logic on this device/build. " +
-                "Because enforcement is server-side, sideloaded APKs or emulators without a registered debug token or valid reCAPTCHA key cannot bypass it."
-        } else {
-            raw.ifBlank { fallback }
+        val raw = (e.localizedMessage ?: e.message).orEmpty().trim()
+        val causeMsg = (e.cause?.localizedMessage ?: e.cause?.message).orEmpty().trim()
+        val combined = "$raw $causeMsg".lowercase()
+        return when {
+            "app check" in combined || "attestation" in combined || "403" in combined ->
+                "App Check verification was rejected by Firebase AI Logic on this device/build. " +
+                    "Because enforcement is server-side, sideloaded APKs or emulators without a registered debug token or valid reCAPTCHA key cannot bypass it."
+
+            raw.equals("Something unexpected happened", ignoreCase = true) && causeMsg.isNotBlank() ->
+                causeMsg
+
+            causeMsg.isNotBlank() && raw.isBlank() ->
+                causeMsg
+
+            raw.isNotBlank() ->
+                if (causeMsg.isNotBlank() && causeMsg != raw && "unexpected" in raw.lowercase()) {
+                    "$raw: $causeMsg"
+                } else {
+                    raw
+                }
+
+            else -> fallback
         }
     }
 

@@ -57,7 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.remote.ResolvedTrailer
@@ -374,15 +374,28 @@ private fun TrailerPreviewImage(
 ) {
     val context = LocalContext.current
     if (!previewImageUrl.isNullOrBlank()) {
+        val backdropRequest = remember(context, previewImageUrl) {
+            ImageRequest.Builder(context)
+                .data(previewImageUrl)
+                .size(40, 40)
+                .crossfade(false)
+                .build()
+        }
+        val foregroundRequest = remember(context, previewImageUrl) {
+            ImageRequest.Builder(context)
+                .data(previewImageUrl)
+                .size(800, 450)
+                .crossfade(true)
+                .build()
+        }
+        var loadState by remember(previewImageUrl) {
+            mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+        }
         Box(
             modifier = modifier.background(Color(0xFF0C0F14))
         ) {
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(previewImageUrl)
-                    .size(40, 40)
-                    .crossfade(false)
-                    .build(),
+                model = backdropRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -392,30 +405,21 @@ private fun TrailerPreviewImage(
                     .fillMaxSize()
                     .background(Color(0xFF080A0E).copy(alpha = 0.50f))
             )
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(previewImageUrl)
-                    .crossfade(true)
-                    .build(),
+            AsyncImage(
+                model = foregroundRequest,
                 contentDescription = "$gameTitle official trailer preview",
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.Center,
-                loading = {
-                    GameCoverArtwork(
-                        title = gameTitle,
-                        cornerRadius = 14.dp,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                },
-                error = {
-                    GameCoverArtwork(
-                        title = gameTitle,
-                        cornerRadius = 14.dp,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                },
+                onState = { loadState = it },
                 modifier = Modifier.fillMaxSize()
             )
+            if (loadState is AsyncImagePainter.State.Loading || loadState is AsyncImagePainter.State.Error) {
+                GameCoverArtwork(
+                    title = gameTitle,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     } else {
         GameCoverArtwork(

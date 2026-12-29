@@ -35,3 +35,19 @@ data class GameArtworkEntity(
     val source: String,
     val fetchedAt: Long
 )
+
+@Entity(tableName = "search_cache")
+data class CachedSearchEntity(
+    @PrimaryKey val cacheKey: String,
+    val query: String,
+    val platformFilter: String,
+    val resultsJson: String,
+    val cachedAt: Long
+)
+
+@Entity(tableName = "cached_guides")
+data class CachedGuideEntity(
+    @PrimaryKey val gameId: String,
+    val guideJson: String,
+    val cachedAt: Long
+)

@@ -21,7 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -48,6 +52,7 @@ import com.example.model.SavedFilter
 import com.example.ui.components.GameSummaryCard
 import com.example.ui.components.ListPickerSheet
 import com.example.ui.components.ProHeaderButton
+import com.example.ui.components.matchesStatusList
 import com.example.ui.theme.LudexThemeExtras
 
 @Composable
@@ -76,7 +81,7 @@ fun SavedScreen(
         } else if (!isPro || selectedCustomList.equals("All", ignoreCase = true)) {
             bookmarkedGames
         } else {
-            bookmarkedGames.filter { it.customList.equals(selectedCustomList, ignoreCase = true) }
+            bookmarkedGames.filter { matchesStatusList(it.customList, selectedCustomList) }
         }
     }
 
@@ -176,7 +181,14 @@ fun SavedScreen(
                                 val count = if (listName.equals("All", ignoreCase = true)) {
                                     bookmarkedGames.size
                                 } else {
-                                    bookmarkedGames.count { it.customList.equals(listName, ignoreCase = true) }
+                                    bookmarkedGames.count { matchesStatusList(it.customList, listName) }
+                                }
+                                val statusIcon = when (listName.lowercase()) {
+                                    "playing now" -> Icons.Rounded.PlayArrow
+                                    "completed" -> Icons.Rounded.CheckCircle
+                                    "wishlist" -> Icons.Rounded.Bookmark
+                                    "dropped" -> Icons.Rounded.Cancel
+                                    else -> null
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
@@ -200,6 +212,18 @@ fun SavedScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
+                                        if (statusIcon != null) {
+                                            Icon(
+                                                imageVector = statusIcon,
+                                                contentDescription = null,
+                                                tint = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                         Text(
                                             text = "$listName · $count",
                                             style = MaterialTheme.typography.labelLarge,
@@ -209,7 +233,8 @@ fun SavedScreen(
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant
                                             },
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -238,7 +263,7 @@ fun SavedScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Custom Lists (Wishlist, Playing, Completed) · PRO",
+                                    text = stringResource(R.string.saved_pro_lists_locked),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1

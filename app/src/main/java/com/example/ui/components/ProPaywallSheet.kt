@@ -104,15 +104,29 @@ fun ProPaywallSheet(
     val comparisonRows = remember {
         listOf(
             PlanComparisonRow(
-                icon = Icons.Rounded.Bookmarks,
-                feature = "Saved games",
-                freeLabel = "${SubscriptionConfig.FREE_BOOKMARK_LIMIT} max",
-                proLabel = "Unlimited",
+                icon = Icons.Rounded.AutoAwesome,
+                feature = "AI Game Coach",
+                freeLabel = "${SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT} / day",
+                proLabel = "Unlimited · Fast",
                 freeIncluded = true
             ),
             PlanComparisonRow(
                 icon = Icons.Rounded.MenuBook,
-                feature = "Deep-dive lore & guides",
+                feature = "Device FPS & graphics tuner",
+                freeLabel = "—",
+                proLabel = "Included",
+                freeIncluded = false
+            ),
+            PlanComparisonRow(
+                icon = Icons.Rounded.Bookmarks,
+                feature = "Library tracker lists",
+                freeLabel = "1 list (${SubscriptionConfig.FREE_BOOKMARK_LIMIT} max)",
+                proLabel = "4 lists · Unlim.",
+                freeIncluded = true
+            ),
+            PlanComparisonRow(
+                icon = Icons.Rounded.MenuBook,
+                feature = "Offline AI guides",
                 freeLabel = "—",
                 proLabel = "Included",
                 freeIncluded = false

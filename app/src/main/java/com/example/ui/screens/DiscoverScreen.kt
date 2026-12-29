@@ -32,12 +32,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -46,12 +48,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.R
 import com.example.data.CuratedCatalog
 import com.example.model.GameSummary
 import com.example.model.PlatformFilter
 import com.example.model.RecommendationsUiState
+import com.example.model.SearchSortOption
+import com.example.model.applyGenreAndSort
 import com.example.model.isMobileGame
+import com.example.model.normalizeGameId
 import com.example.ui.components.GameCoverArtwork
 import com.example.ui.components.GameSummaryCard
 import com.example.ui.components.PillTag
@@ -78,6 +85,11 @@ fun DiscoverScreen(
     platformFilter: PlatformFilter = PlatformFilter.ALL,
     onSelectPlatformFilter: (PlatformFilter) -> Unit = {},
     savedSeedTitles: List<String> = emptyList(),
+    extraGames: List<GameSummary> = emptyList(),
+    isLoadingMore: Boolean = false,
+    hasMore: Boolean = true,
+    loadMoreError: String? = null,
+    onShowMoreClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LudexThemeExtras.colors
@@ -91,9 +103,14 @@ fun DiscoverScreen(
         PlatformFilter.ALL, PlatformFilter.PC_CONSOLE -> CuratedCatalog.featuredGames.take(5)
     }
     val mobileHits = CuratedCatalog.mobileGames.take(6)
-    val topRated = when (platformFilter) {
-        PlatformFilter.MOBILE -> CuratedCatalog.mobileGames.sortedByDescending { it.criticScore ?: 0 }
-        PlatformFilter.ALL, PlatformFilter.PC_CONSOLE -> CuratedCatalog.featuredGames.sortedByDescending { it.criticScore ?: 0 }
+    val topRated = remember(platformFilter, extraGames) {
+        val base = when (platformFilter) {
+            PlatformFilter.MOBILE -> CuratedCatalog.mobileGames
+            PlatformFilter.ALL, PlatformFilter.PC_CONSOLE -> CuratedCatalog.featuredGames
+        }
+        (base + extraGames)
+            .distinctBy { normalizeGameId(it.title) }
+            .applyGenreAndSort("All", SearchSortOption.MOST_POPULAR)
     }
 
     Box(
@@ -333,6 +350,18 @@ fun DiscoverScreen(
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
             }
+
+            if (hasMore || isLoadingMore || loadMoreError != null) {
+                item(key = "discover_show_more_${platformFilter.name}") {
+                    ShowMoreGamesFooter(
+                        isLoading = isLoadingMore,
+                        errorMessage = loadMoreError,
+                        onClick = onShowMoreClick,
+                        testTag = "discover_show_more_button",
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -341,10 +370,19 @@ fun DiscoverScreen(
 private fun HeroBannerCard(
     onSearchClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_hero_discover)
     } else {
         null
+    }
+    val heroRequest = remember(context) {
+        ImageRequest.Builder(context)
+            .data(R.drawable.img_hero_discover)
+            .size(800, 520)
+            .precision(Precision.INEXACT)
+            .crossfade(false)
+            .build()
     }
     val ext = LudexThemeExtras.colors
 
@@ -356,7 +394,7 @@ private fun HeroBannerCard(
             .background(Color(0xFF0B0D10))
     ) {
         AsyncImage(
-            model = R.drawable.img_hero_discover,
+            model = heroRequest,
             contentDescription = stringResource(R.string.discover_hero_title),
             placeholder = previewPainter,
             error = previewPainter,
@@ -541,10 +579,19 @@ private fun GenreArtCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(drawableRes)
     } else {
         null
+    }
+    val artRequest = remember(context, drawableRes) {
+        ImageRequest.Builder(context)
+            .data(drawableRes)
+            .size(480, 360)
+            .precision(Precision.INEXACT)
+            .crossfade(false)
+            .build()
     }
     Box(
         modifier = modifier
@@ -554,7 +601,7 @@ private fun GenreArtCard(
             .testTag(testTag)
     ) {
         AsyncImage(
-            model = drawableRes,
+            model = artRequest,
             contentDescription = title,
             placeholder = previewPainter,
             error = previewPainter,

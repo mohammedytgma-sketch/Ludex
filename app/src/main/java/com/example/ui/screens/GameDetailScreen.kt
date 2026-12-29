@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,8 +29,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -82,10 +85,15 @@ import com.example.R
 import com.example.model.DealsUiState
 import com.example.model.DeepDiveUiState
 import com.example.model.DetailUiState
+import com.example.model.DeviceOptimizerUiState
 import com.example.model.GameDossier
+import com.example.model.GameSummary
 import com.example.model.QaMessage
 import com.example.model.ReviewType
 import com.example.model.isMobileGame
+import com.example.ui.components.AiGameCoachCard
+import com.example.ui.components.DeviceOptimizerCard
+import com.example.ui.components.GameCoverArtwork
 import com.example.ui.components.ListPickerSheet
 import com.example.ui.components.OfficialTrailerCard
 import com.example.ui.components.PillTag
@@ -110,21 +118,29 @@ fun GameDetailScreen(
     isPro: Boolean,
     deepDiveState: DeepDiveUiState,
     dealsState: DealsUiState,
+    preview: GameSummary? = null,
     currentCustomList: String,
     availableCustomLists: List<String>,
     qaMessages: List<QaMessage>,
     qaLoading: Boolean,
     qaError: String?,
+    coachRemainingToday: Int = 3,
+    deviceOptimizerState: DeviceOptimizerUiState = DeviceOptimizerUiState.Idle,
+    offlineSavedGuideIds: Set<String> = emptySet(),
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRefresh: () -> Unit,
     onToggleBookmark: (GameDossier) -> Unit,
     onOpenSimilarGame: (String) -> Unit,
     onGenerateDeepDive: (String) -> Unit,
+    onToggleSaveGuideOffline: (String) -> Unit = {},
+    onOptimizeDevice: (String) -> Unit = {},
     onRetryDeals: (String) -> Unit,
     onAssignList: (String, String) -> Unit,
     onUpgradeClick: () -> Unit,
     onAskQuestion: (String) -> Unit,
+    onRetryLastQuestion: () -> Unit = {},
+    onClearQaChat: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -251,7 +267,10 @@ fun GameDetailScreen(
             when (detailState) {
                 DetailUiState.Idle,
                 is DetailUiState.Loading -> {
-                    DetailLoadingSkeleton(titleHint = titleHint)
+                    DetailProgressivePreview(
+                        titleHint = titleHint,
+                        preview = preview
+                    )
                 }
 
                 is DetailUiState.Error -> {
@@ -304,12 +323,19 @@ fun GameDetailScreen(
                         qaMessages = qaMessages,
                         qaLoading = qaLoading,
                         qaError = qaError,
+                        coachRemainingToday = coachRemainingToday,
+                        deviceOptimizerState = deviceOptimizerState,
+                        isGuideSavedOffline = detailState.dossier.id in offlineSavedGuideIds,
                         onOpenSimilarGame = onOpenSimilarGame,
                         onGenerateDeepDive = { onGenerateDeepDive(detailState.dossier.title) },
+                        onToggleSaveGuideOffline = { onToggleSaveGuideOffline(detailState.dossier.title) },
+                        onOptimizeDevice = onOptimizeDevice,
                         onRetryDeals = { onRetryDeals(detailState.dossier.title) },
                         onAssignList = { listName -> onAssignList(detailState.dossier.id, listName) },
                         onUpgradeClick = onUpgradeClick,
-                        onAskQuestion = onAskQuestion
+                        onAskQuestion = onAskQuestion,
+                        onRetryLastQuestion = onRetryLastQuestion,
+                        onClearQaChat = onClearQaChat
                     )
                 }
             }
@@ -318,50 +344,162 @@ fun GameDetailScreen(
 }
 
 @Composable
-private fun DetailLoadingSkeleton(titleHint: String) {
+private fun DetailProgressivePreview(
+    titleHint: String,
+    preview: GameSummary?
+) {
+    val displayTitle = preview?.title?.takeIf { it.isNotBlank() } ?: titleHint
+    val subtitleText = preview?.let {
+        listOf(it.developer, it.releaseYear)
+            .filter { part -> part.isNotBlank() }
+            .joinToString("  ·  ")
+    }.orEmpty()
+    val (criticFg, criticBg) = scoreColorsFor(preview?.criticScore)
+    val criticDescriptor = when {
+        preview?.criticScore == null -> stringResource(R.string.detail_score_tbd)
+        preview.criticScore >= 85 -> stringResource(R.string.detail_score_acclaim)
+        preview.criticScore >= 75 -> stringResource(R.string.detail_score_favorable)
+        preview.criticScore >= 60 -> stringResource(R.string.detail_score_mixed)
+        else -> stringResource(R.string.detail_score_low)
+    }
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 800.dp)
+                .fillMaxSize()
+                .widthIn(max = 820.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary
+            // Top half renders immediately at 0ms from Discover / Search card metadata
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (preview != null && preview.primaryGenre.isNotBlank()) {
+                        PillTag(
+                            text = preview.primaryGenre.uppercase(),
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    } else {
+                        ShimmerBox(modifier = Modifier.width(84.dp).height(24.dp))
+                    }
+                    if (preview != null && preview.isMobileGame()) {
+                        PillTag(
+                            text = "MOBILE",
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+
+                Text(
+                    text = displayTitle,
+                    style = MaterialTheme.typography.displaySmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
+
+                if (subtitleText.isNotBlank()) {
                     Text(
-                        text = stringResource(R.string.detail_loading_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = stringResource(R.string.detail_loading_sub, titleHint),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = subtitleText,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.48f).height(14.dp))
+                }
+
+                if (preview != null && preview.shortSummary.isNotBlank()) {
+                    Text(
+                        text = preview.shortSummary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
-            ShimmerBox(modifier = Modifier.fillMaxWidth(0.78f).height(34.dp))
-            ShimmerBox(modifier = Modifier.fillMaxWidth().height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ShimmerBox(modifier = Modifier.weight(1f).height(88.dp))
-                ShimmerBox(modifier = Modifier.weight(1f).height(88.dp))
+
+            // Instant 16:9 official cover artwork straight from Coil memory/disk cache
+            GameCoverArtwork(
+                title = displayTitle,
+                cornerRadius = 16.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            )
+
+            // Instant telemetry row using known ratings/metadata
+            if (preview != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TelemetryScoreCard(
+                            label = stringResource(R.string.detail_critic_score),
+                            value = preview.criticScore?.toString() ?: "TBA",
+                            suffix = if (preview.criticScore != null) "/100" else "",
+                            caption = criticDescriptor,
+                            accent = criticFg,
+                            background = criticBg,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryScoreCard(
+                            label = stringResource(R.string.detail_user_score),
+                            value = preview.userScore?.let { "%.1f".format(it) } ?: "TBA",
+                            suffix = if (preview.userScore != null) "/10" else "",
+                            caption = if (preview.userScore != null) "Community Rating" else "Awaiting Launch",
+                            accent = MaterialTheme.colorScheme.secondary,
+                            background = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TelemetryInfoCard(
+                            label = stringResource(R.string.detail_release_date),
+                            value = preview.releaseDate.ifBlank { preview.releaseYear },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TelemetryInfoCard(
+                            label = stringResource(R.string.detail_section_platforms),
+                            value = preview.platforms.take(2).joinToString(" / ").ifBlank { "Multi-platform" },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ShimmerBox(modifier = Modifier.weight(1f).height(92.dp))
+                    ShimmerBox(modifier = Modifier.weight(1f).height(92.dp))
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ShimmerBox(modifier = Modifier.weight(1f).height(76.dp))
-                ShimmerBox(modifier = Modifier.weight(1f).height(76.dp))
+
+            // Bottom half only: lightweight shimmer placeholders while full AI dossier finishes
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Loading full dossier, reviews & trailer…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ShimmerBox(modifier = Modifier.fillMaxWidth().height(14.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.92f).height(14.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.76f).height(14.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ShimmerBox(modifier = Modifier.weight(1f).height(88.dp))
+                    ShimmerBox(modifier = Modifier.weight(1f).height(88.dp))
+                }
             }
-            ShimmerBox(modifier = Modifier.fillMaxWidth().height(120.dp))
-            ShimmerBox(modifier = Modifier.fillMaxWidth().height(140.dp))
         }
     }
 }
@@ -379,19 +517,24 @@ private fun DetailContent(
     qaMessages: List<QaMessage>,
     qaLoading: Boolean,
     qaError: String?,
+    coachRemainingToday: Int,
+    deviceOptimizerState: DeviceOptimizerUiState,
+    isGuideSavedOffline: Boolean,
     onOpenSimilarGame: (String) -> Unit,
     onGenerateDeepDive: () -> Unit,
+    onToggleSaveGuideOffline: () -> Unit,
+    onOptimizeDevice: (String) -> Unit,
     onRetryDeals: () -> Unit,
     onAssignList: (String) -> Unit,
     onUpgradeClick: () -> Unit,
-    onAskQuestion: (String) -> Unit
+    onAskQuestion: (String) -> Unit,
+    onRetryLastQuestion: () -> Unit,
+    onClearQaChat: () -> Unit
 ) {
     val ext = LudexThemeExtras.colors
     var selectedTab by rememberSaveable(dossier.id) { mutableStateOf(DetailTab.OVERVIEW) }
     var showListPicker by remember(dossier.id) { mutableStateOf(false) }
     var reviewFilter by rememberSaveable(dossier.id) { mutableStateOf(ReviewFilter.ALL) }
-    var questionDraft by rememberSaveable(dossier.id) { mutableStateOf("") }
-    val focusManager = LocalFocusManager.current
 
     val filteredReviews = remember(dossier.reviews, reviewFilter) {
         when (reviewFilter) {
@@ -487,7 +630,9 @@ private fun DetailContent(
                             state = deepDiveState,
                             onGenerateClick = onGenerateDeepDive,
                             onUpgradeClick = onUpgradeClick,
-                            isMobile = dossier.isMobileGame()
+                            isMobile = dossier.isMobileGame(),
+                            isSavedOffline = isGuideSavedOffline,
+                            onToggleSaveOffline = onToggleSaveGuideOffline
                         )
                     }
                 }
@@ -539,6 +684,31 @@ private fun DetailContent(
                                         text = stringResource(R.string.detail_cached_badge).uppercase(),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        if (isGuideSavedOffline) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OfflinePin,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.pro_guide_saved_offline).uppercase(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 }
                             }
@@ -682,6 +852,33 @@ private fun DetailContent(
                         )
                     }
                 }
+            }
+
+            // Flagship Ask AI Game Coach interactive chat
+            item {
+                AiGameCoachCard(
+                    dossier = dossier,
+                    isPro = isPro,
+                    remainingQuestions = coachRemainingToday,
+                    qaMessages = qaMessages,
+                    qaLoading = qaLoading,
+                    qaError = qaError,
+                    onAskQuestion = onAskQuestion,
+                    onRetryLastQuestion = onRetryLastQuestion,
+                    onClearChat = onClearQaChat,
+                    onUpgradeClick = onUpgradeClick
+                )
+            }
+
+            // Device FPS & Graphics Settings Optimizer (Ludex Pro Exclusive)
+            item {
+                DeviceOptimizerCard(
+                    dossier = dossier,
+                    isPro = isPro,
+                    state = deviceOptimizerState,
+                    onOptimize = onOptimizeDevice,
+                    onUpgradeClick = onUpgradeClick
+                )
             }
 
             // Platforms chips
@@ -837,160 +1034,6 @@ private fun DetailContent(
                 }
             }
 
-            // Inline Ask About This Game Q&A Section
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.detail_section_ask),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, ext.hairlineBorder)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            qaMessages.forEach { msg ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = if (msg.isUser) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        },
-                                        modifier = Modifier.widthIn(max = 520.dp)
-                                    ) {
-                                        Text(
-                                            text = msg.text,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = if (msg.isUser) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            if (qaLoading && (qaMessages.isEmpty() || qaMessages.last().isUser)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Text(
-                                        text = "Thinking…",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ext.mutedText
-                                    )
-                                }
-                            }
-                            if (qaError != null) {
-                                Text(
-                                    text = qaError,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = questionDraft,
-                                    onValueChange = { questionDraft = it },
-                                    placeholder = {
-                                        Text(
-                                            text = stringResource(R.string.detail_ask_placeholder),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                    keyboardActions = KeyboardActions(
-                                        onSend = {
-                                            if (questionDraft.isNotBlank() && !qaLoading) {
-                                                val q = questionDraft
-                                                questionDraft = ""
-                                                focusManager.clearFocus()
-                                                onAskQuestion(q)
-                                            }
-                                        }
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = ext.hairlineBorder
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("detail_ask_input")
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (questionDraft.isNotBlank() && !qaLoading) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .clickable(enabled = questionDraft.isNotBlank() && !qaLoading) {
-                                            val q = questionDraft
-                                            questionDraft = ""
-                                            focusManager.clearFocus()
-                                            onAskQuestion(q)
-                                        }
-                                        .testTag("detail_ask_send_button")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                                            contentDescription = stringResource(R.string.detail_ask_send_cd),
-                                            tint = if (questionDraft.isNotBlank() && !qaLoading) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                ext.mutedText
-                                            },
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             // Transparent source disclosure
             item {

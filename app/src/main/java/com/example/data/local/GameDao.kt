@@ -49,4 +49,19 @@ interface GameDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertArtwork(entity: GameArtworkEntity)
+
+    @Query("DELETE FROM game_artwork WHERE source NOT LIKE :versionPrefix || '%'")
+    suspend fun deleteOutdatedArtwork(versionPrefix: String)
+
+    @Query("SELECT * FROM search_cache WHERE cacheKey = :cacheKey LIMIT 1")
+    suspend fun getCachedSearch(cacheKey: String): CachedSearchEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCachedSearch(entity: CachedSearchEntity)
+
+    @Query("SELECT * FROM cached_guides WHERE gameId = :gameId LIMIT 1")
+    suspend fun getCachedGuide(gameId: String): CachedGuideEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCachedGuide(entity: CachedGuideEntity)
 }

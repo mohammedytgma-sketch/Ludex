@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -55,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.AppTab
 import com.example.ui.components.LocalArtworkUrls
+import com.example.ui.components.LocalReportArtworkFailure
 import com.example.ui.components.LocalRequestArtwork
 import com.example.ui.components.ProPaywallSheet
 import com.example.ui.components.ThemeSelectorSheet
@@ -121,11 +123,13 @@ fun LudexApp(
     val bookmarkedGames by viewModel.bookmarkedGames.collectAsStateWithLifecycle()
     val recentGames by viewModel.recentGames.collectAsStateWithLifecycle()
     val selectedGameTitle by viewModel.selectedGameTitle.collectAsStateWithLifecycle()
+    val selectedGamePreview by viewModel.selectedGamePreview.collectAsStateWithLifecycle()
     val detailState by viewModel.detailState.collectAsStateWithLifecycle()
     val isSelectedBookmarked by viewModel.isSelectedBookmarked.collectAsStateWithLifecycle()
     val qaMessages by viewModel.qaMessages.collectAsStateWithLifecycle()
     val qaLoading by viewModel.qaLoading.collectAsStateWithLifecycle()
     val qaError by viewModel.qaError.collectAsStateWithLifecycle()
+    val coachRemainingToday by viewModel.aiCoachRemainingToday.collectAsStateWithLifecycle()
     val showThemeSheet by viewModel.showThemeSheet.collectAsStateWithLifecycle()
     val showPaywallSheet by viewModel.showPaywallSheet.collectAsStateWithLifecycle()
     val paywallReason by viewModel.paywallReason.collectAsStateWithLifecycle()
@@ -134,6 +138,8 @@ fun LudexApp(
     val isUpdatingPro by viewModel.isUpdatingPro.collectAsStateWithLifecycle()
     val selectedAccentTheme by viewModel.selectedAccentTheme.collectAsStateWithLifecycle()
     val deepDiveState by viewModel.deepDiveState.collectAsStateWithLifecycle()
+    val deviceOptimizerState by viewModel.deviceOptimizerState.collectAsStateWithLifecycle()
+    val offlineSavedGuideIds by viewModel.offlineSavedGuideIds.collectAsStateWithLifecycle()
     val dealsState by viewModel.dealsState.collectAsStateWithLifecycle()
     val selectedCustomList by viewModel.selectedCustomList.collectAsStateWithLifecycle()
     val availableCustomLists by viewModel.availableCustomLists.collectAsStateWithLifecycle()
@@ -143,6 +149,14 @@ fun LudexApp(
     val artworkUrls by viewModel.artworkUrls.collectAsStateWithLifecycle()
     val discoverPlatformFilter by viewModel.discoverPlatformFilter.collectAsStateWithLifecycle()
     val searchPlatformFilter by viewModel.searchPlatformFilter.collectAsStateWithLifecycle()
+    val selectedGenreFilter by viewModel.selectedGenreFilter.collectAsStateWithLifecycle()
+    val selectedSortOption by viewModel.selectedSortOption.collectAsStateWithLifecycle()
+    val autocompleteSuggestions by viewModel.autocompleteSuggestions.collectAsStateWithLifecycle()
+    val autocompleteLoading by viewModel.autocompleteLoading.collectAsStateWithLifecycle()
+    val discoverExtraGames by viewModel.discoverExtraGames.collectAsStateWithLifecycle()
+    val discoverLoadingMore by viewModel.discoverLoadingMore.collectAsStateWithLifecycle()
+    val discoverHasMore by viewModel.discoverHasMore.collectAsStateWithLifecycle()
+    val discoverLoadMoreError by viewModel.discoverLoadMoreError.collectAsStateWithLifecycle()
 
     val effectiveAccent = if (isPro) selectedAccentTheme else AccentTheme.LIME
     val snackbarHostState = remember { SnackbarHostState() }
@@ -166,7 +180,10 @@ fun LudexApp(
 
         CompositionLocalProvider(
             LocalArtworkUrls provides artworkUrls,
-            LocalRequestArtwork provides { title -> viewModel.requestArtwork(title) }
+            LocalRequestArtwork provides { title -> viewModel.requestArtwork(title) },
+            LocalReportArtworkFailure provides { title, failedUrl ->
+                viewModel.reportArtworkLoadFailure(title, failedUrl)
+            }
         ) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 680.dp
@@ -175,11 +192,11 @@ fun LudexApp(
                 targetState = selectedGameTitle,
                 transitionSpec = {
                     if (targetState != null && initialState == null) {
-                        (slideInHorizontally { it / 5 } + fadeIn()) togetherWith fadeOut()
+                        (slideInHorizontally(animationSpec = tween(200)) { it / 6 } + fadeIn(tween(180))) togetherWith fadeOut(tween(120))
                     } else if (targetState == null && initialState != null) {
-                        fadeIn() togetherWith (slideOutHorizontally { it / 5 } + fadeOut())
+                        fadeIn(tween(150)) togetherWith (slideOutHorizontally(animationSpec = tween(180)) { it / 6 } + fadeOut(tween(120)))
                     } else {
-                        fadeIn() togetherWith fadeOut()
+                        fadeIn(tween(140)) togetherWith fadeOut(tween(100))
                     }
                 },
                 label = "root_screen_transition"
@@ -191,6 +208,7 @@ fun LudexApp(
                     }.orEmpty()
                     GameDetailScreen(
                         titleHint = openTitle,
+                        preview = selectedGamePreview,
                         detailState = detailState,
                         isBookmarked = isSelectedBookmarked,
                         isPro = isPro,
@@ -201,16 +219,23 @@ fun LudexApp(
                         qaMessages = qaMessages,
                         qaLoading = qaLoading,
                         qaError = qaError,
+                        coachRemainingToday = coachRemainingToday,
+                        deviceOptimizerState = deviceOptimizerState,
+                        offlineSavedGuideIds = offlineSavedGuideIds,
                         onBack = { viewModel.closeGameDetail() },
                         onRetry = { viewModel.openGame(openTitle, forceRefresh = true) },
                         onRefresh = { viewModel.openGame(openTitle, forceRefresh = true) },
                         onToggleBookmark = { dossier -> viewModel.toggleBookmark(dossier) },
                         onOpenSimilarGame = { similar -> viewModel.openGame(similar) },
                         onGenerateDeepDive = { title -> viewModel.generateDeepDiveGuide(title) },
+                        onToggleSaveGuideOffline = { title -> viewModel.toggleSaveGuideOffline(title) },
+                        onOptimizeDevice = { device -> viewModel.optimizeForDevice(device) },
                         onRetryDeals = { title -> viewModel.loadGameDeals(title, forceRefresh = true) },
                         onAssignList = { gameId, listName -> viewModel.assignCustomList(gameId, listName) },
                         onUpgradeClick = { viewModel.openPaywall() },
-                        onAskQuestion = { q -> viewModel.askQuestion(q) }
+                        onAskQuestion = { q -> viewModel.askQuestion(q) },
+                        onRetryLastQuestion = { viewModel.retryLastQaQuestion() },
+                        onClearQaChat = { viewModel.clearQaChat() }
                     )
                 } else {
                     if (useRail) {
@@ -264,8 +289,17 @@ fun LudexApp(
                                     recommendationsState = recommendationsState,
                                     discoverPlatformFilter = discoverPlatformFilter,
                                     searchPlatformFilter = searchPlatformFilter,
+                                    selectedGenreFilter = selectedGenreFilter,
+                                    selectedSortOption = selectedSortOption,
+                                    autocompleteSuggestions = autocompleteSuggestions,
+                                    autocompleteLoading = autocompleteLoading,
+                                    discoverExtraGames = discoverExtraGames,
+                                    discoverLoadingMore = discoverLoadingMore,
+                                    discoverHasMore = discoverHasMore,
+                                    discoverLoadMoreError = discoverLoadMoreError,
                                     themeMode = themeMode,
                                     accentTheme = selectedAccentTheme,
+                                    offlineGuideCount = offlineSavedGuideIds.size,
                                     onSignOut = onSignOut,
                                     viewModel = viewModel
                                 )
@@ -343,8 +377,17 @@ fun LudexApp(
                                 recommendationsState = recommendationsState,
                                 discoverPlatformFilter = discoverPlatformFilter,
                                 searchPlatformFilter = searchPlatformFilter,
+                                selectedGenreFilter = selectedGenreFilter,
+                                selectedSortOption = selectedSortOption,
+                                autocompleteSuggestions = autocompleteSuggestions,
+                                autocompleteLoading = autocompleteLoading,
+                                discoverExtraGames = discoverExtraGames,
+                                discoverLoadingMore = discoverLoadingMore,
+                                discoverHasMore = discoverHasMore,
+                                discoverLoadMoreError = discoverLoadMoreError,
                                 themeMode = themeMode,
                                 accentTheme = selectedAccentTheme,
+                                offlineGuideCount = offlineSavedGuideIds.size,
                                 onSignOut = onSignOut,
                                 viewModel = viewModel,
                                 modifier = Modifier.padding(innerPadding)
@@ -410,8 +453,17 @@ private fun TabContent(
     recommendationsState: com.example.model.RecommendationsUiState,
     discoverPlatformFilter: com.example.model.PlatformFilter,
     searchPlatformFilter: com.example.model.PlatformFilter,
+    selectedGenreFilter: String,
+    selectedSortOption: com.example.model.SearchSortOption,
+    autocompleteSuggestions: List<com.example.model.GameSummary>,
+    autocompleteLoading: Boolean,
+    discoverExtraGames: List<com.example.model.GameSummary>,
+    discoverLoadingMore: Boolean,
+    discoverHasMore: Boolean,
+    discoverLoadMoreError: String?,
     themeMode: ThemeMode,
     accentTheme: AccentTheme,
+    offlineGuideCount: Int,
     onSignOut: () -> Unit,
     viewModel: LudexViewModel,
     modifier: Modifier = Modifier
@@ -421,7 +473,7 @@ private fun TabContent(
     }
     AnimatedContent(
         targetState = activeTab,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
         label = "tab_content_transition",
         modifier = modifier
     ) { tab ->
@@ -434,6 +486,11 @@ private fun TabContent(
                 platformFilter = discoverPlatformFilter,
                 onSelectPlatformFilter = { viewModel.selectDiscoverPlatformFilter(it) },
                 savedSeedTitles = savedSeedTitles,
+                extraGames = discoverExtraGames,
+                isLoadingMore = discoverLoadingMore,
+                hasMore = discoverHasMore,
+                loadMoreError = discoverLoadMoreError,
+                onShowMoreClick = { viewModel.loadMoreDiscoverGames() },
                 onSearchClick = { viewModel.openSearchAndFocus() },
                 onGameClick = { title -> viewModel.openGame(title) },
                 onGenreClick = { genre -> viewModel.browseByGenre(genre) },
@@ -448,6 +505,13 @@ private fun TabContent(
                 searchState = searchState,
                 recentSearches = recentSearches,
                 platformFilter = searchPlatformFilter,
+                selectedGenre = selectedGenreFilter,
+                selectedSort = selectedSortOption,
+                onApplyFilters = { genre, sort -> viewModel.applySearchFilters(genre, sort) },
+                autocompleteSuggestions = autocompleteSuggestions,
+                autocompleteLoading = autocompleteLoading,
+                onSuggestionClick = { game -> viewModel.openGame(game.title, preview = game) },
+                onLoadMoreClick = { viewModel.loadMoreSearchResults() },
                 onSelectPlatformFilter = { viewModel.selectSearchPlatformFilter(it) },
                 onQueryChange = { viewModel.updateSearchQuery(it) },
                 onSubmitSearch = { viewModel.submitSearch(it) },
@@ -502,6 +566,7 @@ private fun TabContent(
                     viewModel.selectSavedFilter(com.example.model.SavedFilter.HISTORY)
                     viewModel.selectTab(AppTab.SAVED)
                 },
+                offlineGuideCount = offlineGuideCount,
                 onSignOut = onSignOut
             )
         }

@@ -38,7 +38,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LudexThemeExtras
 
-val DefaultCustomLists = listOf("Wishlist", "Playing", "Completed", "Backlog")
+val DefaultCustomLists = listOf("Playing Now", "Completed", "Wishlist", "Dropped")
+
+fun matchesStatusList(gameCustomList: String, targetList: String): Boolean {
+    val g = gameCustomList.trim().lowercase()
+    val t = targetList.trim().lowercase()
+    if (g == t) return true
+    if (t == "playing now" && g == "playing") return true
+    return false
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +94,7 @@ fun ListPickerSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             mergedLists.forEachIndexed { idx, listName ->
-                val selected = currentList.equals(listName, ignoreCase = true)
+                val selected = matchesStatusList(currentList, listName)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

@@ -1,8 +1,10 @@
 package com.example.data
 
+import com.example.model.GameDeepDiveGuide
 import com.example.model.GameDossier
 import com.example.model.GameReview
 import com.example.model.GameSentiment
+import com.example.model.GameSummary
 import com.example.model.ReviewType
 import com.example.model.normalizeGameId
 import org.json.JSONArray
@@ -149,6 +151,86 @@ object GameJsonCodec {
             similarGames = readStringList(json.optJSONArray("similarGames")),
             fetchedAtMillis = fetchedAtMillis,
             isFromCache = isFromCache
+        )
+    }
+
+    fun summariesToJson(items: List<GameSummary>): String {
+        val arr = JSONArray()
+        items.forEach { game ->
+            val obj = JSONObject()
+                .put("id", game.id)
+                .put("title", game.title)
+                .put("releaseDate", game.releaseDate)
+                .put("releaseYear", game.releaseYear)
+                .put("developer", game.developer)
+                .put("primaryGenre", game.primaryGenre)
+                .put("genres", JSONArray(game.genres))
+                .put("platforms", JSONArray(game.platforms))
+                .put("shortSummary", game.shortSummary)
+            if (game.criticScore != null) obj.put("criticScore", game.criticScore)
+            if (game.userScore != null) obj.put("userScore", game.userScore)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    fun summariesFromJson(jsonString: String): List<GameSummary> {
+        val arr = JSONArray(jsonString)
+        return (0 until arr.length()).mapNotNull { idx ->
+            val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+            val title = obj.optString("title", "").trim()
+            if (title.isEmpty()) return@mapNotNull null
+            val criticScore = if (obj.has("criticScore") && !obj.isNull("criticScore")) {
+                obj.optInt("criticScore", -1).takeIf { it in 1..100 }
+            } else {
+                null
+            }
+            val userScore = if (obj.has("userScore") && !obj.isNull("userScore")) {
+                obj.optDouble("userScore", -1.0).takeIf { it > 0.0 && it <= 10.0 }
+            } else {
+                null
+            }
+            val genres = readStringList(obj.optJSONArray("genres"))
+            GameSummary(
+                id = obj.optString("id", "").ifBlank { normalizeGameId(title) },
+                title = title,
+                releaseDate = obj.optString("releaseDate", "TBA"),
+                releaseYear = obj.optString("releaseYear", "TBA"),
+                developer = obj.optString("developer", "Unknown"),
+                primaryGenre = obj.optString("primaryGenre", genres.firstOrNull() ?: "Game"),
+                genres = genres,
+                platforms = readStringList(obj.optJSONArray("platforms")),
+                criticScore = criticScore,
+                userScore = userScore,
+                shortSummary = obj.optString("shortSummary", "")
+            )
+        }
+    }
+
+    fun guideToJson(guide: GameDeepDiveGuide): String = JSONObject()
+        .put("gameTitle", guide.gameTitle)
+        .put("loreSummary", guide.loreSummary)
+        .put("worldBuildingHighlights", JSONArray(guide.worldBuildingHighlights))
+        .put("bestBuilds", JSONArray(guide.bestBuilds))
+        .put("bossStrategies", JSONArray(guide.bossStrategies))
+        .put("strategyTips", JSONArray(guide.strategyTips))
+        .put("secretsAndTrivia", JSONArray(guide.secretsAndTrivia))
+        .put("recommendedPlaystyle", guide.recommendedPlaystyle)
+        .put("mobileControlSettings", JSONArray(guide.mobileControlSettings))
+        .toString()
+
+    fun guideFromJson(jsonString: String): GameDeepDiveGuide {
+        val json = JSONObject(jsonString)
+        return GameDeepDiveGuide(
+            gameTitle = json.optString("gameTitle", "").trim(),
+            loreSummary = json.optString("loreSummary", "").trim(),
+            worldBuildingHighlights = readStringList(json.optJSONArray("worldBuildingHighlights")),
+            bestBuilds = readStringList(json.optJSONArray("bestBuilds")),
+            bossStrategies = readStringList(json.optJSONArray("bossStrategies")),
+            strategyTips = readStringList(json.optJSONArray("strategyTips")),
+            secretsAndTrivia = readStringList(json.optJSONArray("secretsAndTrivia")),
+            recommendedPlaystyle = json.optString("recommendedPlaystyle", "").trim(),
+            mobileControlSettings = readStringList(json.optJSONArray("mobileControlSettings"))
         )
     }
 

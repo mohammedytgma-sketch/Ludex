@@ -51,7 +51,6 @@ class MainActivity : ComponentActivity() {
 private fun LudexRoot() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     DisposableEffect(Unit) {
@@ -102,7 +101,7 @@ private fun LudexRoot() {
                 viewModel = viewModel,
                 onSignOut = {
                     signOut(
-                        credentialManager = credentialManager,
+                        credentialManager = CredentialManager.create(context),
                         scope = scope,
                         onSignOutComplete = { currentUser = null }
                     )

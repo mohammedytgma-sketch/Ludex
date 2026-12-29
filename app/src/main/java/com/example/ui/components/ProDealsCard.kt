@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -255,12 +256,72 @@ fun ProDealsCard(
     }
 }
 
+private data class CompactPriceDisplay(
+    val compactPrice: String,
+    val extraNote: String?
+)
+
+private val LeadingPriceRegex = Regex(
+    """^(\$[\d,]+(?:\.\d{1,2})?|€[\d,]+(?:\.\d{1,2})?|£[\d,]+(?:\.\d{1,2})?|Free to Play|Free|N/A|TBA)\b[\s\-–—·:,]*(.*)$""",
+    RegexOption.IGNORE_CASE
+)
+
+private fun splitCompactPrice(rawPriceText: String): CompactPriceDisplay {
+    val trimmed = rawPriceText.trim()
+    if (trimmed.isEmpty()) return CompactPriceDisplay(compactPrice = "Check", extraNote = null)
+
+    // Handle formats like "$39.99 (Regularly discounted to $19.99)"
+    val match = LeadingPriceRegex.matchEntire(trimmed)
+    if (match != null) {
+        val price = match.groupValues[1].trim()
+        val remainder = match.groupValues[2]
+            .trim()
+            .removePrefix("(")
+            .removeSuffix(")")
+            .trim()
+            .ifBlank { null }
+        return CompactPriceDisplay(compactPrice = price, extraNote = remainder)
+    }
+
+    // Fallback: split on parenthetical note if present
+    val parenIndex = trimmed.indexOf('(')
+    if (parenIndex > 0) {
+        val head = trimmed.substring(0, parenIndex).trim()
+        val tail = trimmed.substring(parenIndex)
+            .trim()
+            .removePrefix("(")
+            .removeSuffix(")")
+            .trim()
+            .ifBlank { null }
+        if (head.isNotEmpty() && head.length <= 16) {
+            return CompactPriceDisplay(compactPrice = head, extraNote = tail)
+        }
+    }
+
+    return if (trimmed.length > 14) {
+        CompactPriceDisplay(compactPrice = "Check", extraNote = trimmed)
+    } else {
+        CompactPriceDisplay(compactPrice = trimmed, extraNote = null)
+    }
+}
+
 @Composable
 private fun StoreDealRow(
     deal: StoreDeal,
     onClick: () -> Unit
 ) {
     val ext = LudexThemeExtras.colors
+    val priceDisplay = splitCompactPrice(deal.priceText)
+    val subtitleParts = buildList {
+        if (deal.platformLabel.isNotBlank()) add(deal.platformLabel.trim())
+        if (!priceDisplay.extraNote.isNullOrBlank()) {
+            add(priceDisplay.extraNote)
+        } else if (deal.dealNote.isNotBlank()) {
+            add(deal.dealNote.trim())
+        }
+    }
+    val subtitleText = subtitleParts.joinToString(" · ")
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -292,12 +353,17 @@ private fun StoreDealRow(
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = deal.storeName,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (deal.isLivePrice) {
                     Surface(
@@ -309,6 +375,8 @@ private fun StoreDealRow(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = ext.scoreAcclaim,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
@@ -323,29 +391,38 @@ private fun StoreDealRow(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "${deal.platformLabel} · ${deal.dealNote}",
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.mutedText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (subtitleText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.mutedText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
-        Column(horizontalAlignment = Alignment.End) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier.widthIn(max = 108.dp)
+        ) {
             Text(
-                text = deal.priceText,
+                text = priceDisplay.compactPrice,
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             if (!deal.originalPrice.isNullOrBlank()) {
                 Text(
@@ -353,7 +430,8 @@ private fun StoreDealRow(
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.mutedText,
                     textDecoration = TextDecoration.LineThrough,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

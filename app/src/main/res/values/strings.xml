@@ -47,6 +47,16 @@
     <string name="search_retry">Try Again</string>
     <string name="search_direct_lookup">Lookup “%1$s”</string>
     <string name="search_filter_all">All</string>
+    <string name="show_more_games">Show More Games</string>
+    <string name="loading_more_games">Loading more games…</string>
+    <string name="search_autocomplete_see_all">See all results for “%1$s”</string>
+    <string name="search_autocomplete_searching">Finding matches…</string>
+    <string name="search_filter_cd">Filter and sort games</string>
+    <string name="search_filter_sheet_title">Filter &amp; Sort</string>
+    <string name="search_filter_genre_label">Genre</string>
+    <string name="search_filter_sort_label">Sort By</string>
+    <string name="search_filter_reset">Reset</string>
+    <string name="search_filter_apply">Apply Filters</string>
 
     <!-- Saved / Library Screen -->
     <string name="saved_title">Saved</string>
@@ -77,10 +87,23 @@
     <string name="detail_cons_label">Drawbacks</string>
     <string name="detail_section_reviews">Reviews &amp; Consensus</string>
     <string name="detail_section_similar">Similar Games</string>
-    <string name="detail_section_ask">Ask About This Game</string>
-    <string name="detail_ask_placeholder">Ask about endings, DLC, difficulty, tips…</string>
-    <string name="detail_ask_send_cd">Send question</string>
+    <string name="detail_section_ask">Ask AI Game Coach</string>
+    <string name="detail_ask_subtitle">Builds, bosses, 60fps settings &amp; expert tips for %1$s</string>
+    <string name="detail_ask_placeholder">Ask anything about %1$s…</string>
+    <string name="detail_ask_send_cd">Send question to AI Game Coach</string>
+    <string name="detail_ask_clear_cd">Clear chat history</string>
     <string name="detail_ask_button">Ask</string>
+    <string name="detail_coach_free_remaining">%1$d/%2$d free today</string>
+    <string name="detail_coach_pro_unlimited">PRO · Unlimited</string>
+    <string name="detail_coach_priority_badge">Priority Fast</string>
+    <string name="detail_coach_limit_title">Daily free limit reached (%1$d/%1$d)</string>
+    <string name="detail_coach_limit_body">Upgrade to Ludex Pro for unlimited AI Game Coach questions and priority fast responses.</string>
+    <string name="detail_coach_upgrade_cta">Unlock Unlimited</string>
+    <string name="detail_coach_empty_hint">Tap a quick question below or type your own to get expert advice tailored to %1$s.</string>
+    <string name="detail_coach_thinking">Coach is analyzing %1$s…</string>
+    <string name="detail_coach_thinking_pro">Priority coach responding…</string>
+    <string name="detail_coach_retry">Retry</string>
+    <string name="pro_coach_limit_reason">You’ve used all %1$d free AI Game Coach questions for today. Upgrade to Ludex Pro for unlimited questions and priority fast responses.</string>
     <string name="detail_label_developer">Developer</string>
     <string name="detail_label_publisher">Publisher</string>
     <string name="detail_label_genres">Genres</string>
@@ -150,6 +173,20 @@
     <string name="pro_lore_locked_title">Unlock Pro Guide &amp; Lore</string>
     <string name="pro_lore_locked_sub">Get AI-generated tips, best builds, boss strategies, and lore summaries for every game.</string>
     <string name="pro_lore_generate_cta">Generate Pro Guide</string>
+    <string name="pro_guide_save_offline">Save Guide Offline</string>
+    <string name="pro_guide_saved_offline">Saved Offline</string>
+    <string name="pro_guide_offline_hint">Available anytime with zero internet connection</string>
+    <string name="pro_optimizer_title">Best Settings for My Device</string>
+    <string name="pro_optimizer_subtitle">Tailored graphics, resolution &amp; sensitivity for smooth 60fps</string>
+    <string name="pro_optimizer_placeholder">PC GPU/CPU or phone (e.g. GTX 1650, iPhone 13)…</string>
+    <string name="pro_optimizer_cta">Optimize for 60fps</string>
+    <string name="pro_optimizer_unlock_cta">Unlock Device Optimizer</string>
+    <string name="pro_optimizer_locked_desc">Enter your GPU, CPU, or phone model to get custom 60fps graphics, resolution, and sensitivity settings for %1$s.</string>
+    <string name="pro_optimizer_loading">Tuning settings for %1$s…</string>
+    <string name="pro_optimizer_target_fps">TARGET FPS</string>
+    <string name="pro_optimizer_resolution">RESOLUTION</string>
+    <string name="pro_optimizer_preset">PRESET</string>
+    <string name="saved_pro_lists_locked">Tracker Lists (Playing Now, Completed, Wishlist, Dropped) · PRO</string>
 
     <!-- Profile Screen -->
     <string name="profile_title">Profile</string>
@@ -160,7 +197,9 @@
     <string name="profile_manage_pro_cta">Manage Pro Membership</string>
     <string name="profile_stats_title">Library Stats</string>
     <string name="profile_stat_saved">Saved Games</string>
-    <string name="profile_stat_lists">Custom Lists</string>
+    <string name="profile_stat_lists">Status Lists</string>
+    <string name="profile_stat_completion">Completion Rate</string>
+    <string name="profile_stat_offline_guides">Offline Guides</string>
     <string name="profile_settings_title">App Settings</string>
     <string name="profile_appearance_label">Appearance</string>
     <string name="profile_accent_label">Accent Palette</string>

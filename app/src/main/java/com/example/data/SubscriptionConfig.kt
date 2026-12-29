@@ -7,6 +7,7 @@ import java.net.URI
  */
 object SubscriptionConfig {
     const val FREE_BOOKMARK_LIMIT = 5
+    const val FREE_AI_COACH_DAILY_LIMIT = 3
     const val PRO_PRICE_MONTHLY = "$3.00 / month"
     const val PRO_PRICE_SHORT = "$3/mo"
 

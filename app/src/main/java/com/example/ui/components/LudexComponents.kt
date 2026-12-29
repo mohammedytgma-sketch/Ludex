@@ -52,9 +52,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,13 +68,18 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.SportsEsports
 import coil.compose.AsyncImage
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImagePainter
+import coil.request.CachePolicy
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.model.normalizeGameId
 import com.example.R
 import com.example.model.GameReview
@@ -86,6 +93,7 @@ import com.example.ui.theme.ThemeMode
 
 val LocalArtworkUrls = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 val LocalRequestArtwork = staticCompositionLocalOf<(String) -> Unit> { {} }
+val LocalReportArtworkFailure = staticCompositionLocalOf<(String, String) -> Unit> { { _, _ -> } }
 
 @Composable
 fun scoreColorsFor(criticScore: Int?): Pair<Color, Color> {
@@ -160,6 +168,7 @@ fun GameCoverArtwork(
 ) {
     val artworkUrls = LocalArtworkUrls.current
     val requestArtwork = LocalRequestArtwork.current
+    val reportArtworkFailure = LocalReportArtworkFailure.current
     val gameId = normalizeGameId(title)
     val imageUrl = artworkUrls[gameId]
     val context = LocalContext.current
@@ -169,60 +178,51 @@ fun GameCoverArtwork(
         requestArtwork(title)
     }
 
-    val userAgent = "LudexAndroid/1.0 (https://example.com/ludex; contact@ludex.app)"
-    val backdropBaseColor = if (ext.isDark) Color(0xFF0C0F14) else Color(0xFF171A20)
+    val userAgent = "LudexGameEncyclopedia/1.0 (Android; contact@ludex.app)"
+    val baseColor = if (ext.isDark) Color(0xFF0C0F14) else Color(0xFF171A20)
+
+    val imageRequest = remember(context, imageUrl) {
+        if (imageUrl.isNullOrBlank()) null else ImageRequest.Builder(context)
+            .data(imageUrl)
+            .addHeader("User-Agent", userAgent)
+            .memoryCacheKey("thumb_$imageUrl")
+            .diskCacheKey(imageUrl)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .size(640, 480)
+            .precision(Precision.INEXACT)
+            .crossfade(200)
+            .build()
+    }
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
-            .background(backdropBaseColor)
+            .background(baseColor)
     ) {
-        if (!imageUrl.isNullOrBlank()) {
-            // Downsampled bilinear backdrop gives a silky soft blur across all API levels without RenderEffect stalls
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(imageUrl)
-                    .addHeader("User-Agent", userAgent)
-                    .size(40, 40)
-                    .crossfade(false)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF080A0E).copy(alpha = 0.56f),
-                                Color(0xFF080A0E).copy(alpha = 0.42f),
-                                Color(0xFF080A0E).copy(alpha = 0.62f)
-                            )
-                        )
-                    )
-            )
+        if (imageRequest != null && !imageUrl.isNullOrBlank()) {
+            var imageState by remember(imageUrl) {
+                mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+            }
 
-            // Crisp full official artwork fitted completely inside frame — zero cropping or zoom
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(imageUrl)
-                    .addHeader("User-Agent", userAgent)
-                    .crossfade(true)
-                    .build(),
+            AsyncImage(
+                model = imageRequest,
                 contentDescription = title,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.Center,
-                loading = {
-                    ShimmerBox(modifier = Modifier.fillMaxSize())
-                },
-                error = {
-                    CoverFallbackArt(title = title)
-                },
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                onState = { imageState = it },
                 modifier = Modifier.fillMaxSize()
             )
+            when (imageState) {
+                is AsyncImagePainter.State.Loading -> ShimmerBox(modifier = Modifier.fillMaxSize())
+                is AsyncImagePainter.State.Error -> {
+                    LaunchedEffect(title, imageUrl) {
+                        reportArtworkFailure(title, imageUrl)
+                    }
+                    CoverFallbackArt(title = title)
+                }
+                else -> Unit
+            }
         } else {
             CoverFallbackArt(title = title)
         }
@@ -728,9 +728,9 @@ fun ShimmerBox(
     val base = MaterialTheme.colorScheme.surfaceContainer
     val highlight = MaterialTheme.colorScheme.surfaceContainerHighest
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val translate by transition.animateFloat(
-        initialValue = -200f,
-        targetValue = 900f,
+    val progress = transition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1250, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
@@ -740,14 +740,116 @@ fun ShimmerBox(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(base, highlight, base),
-                    start = Offset(translate, 0f),
-                    end = Offset(translate + 280f, 180f)
+            .background(base)
+            .drawWithCache {
+                val bandWidth = (size.width * 0.65f).coerceAtLeast(160f)
+                val shimmerBrush = Brush.linearGradient(
+                    colors = listOf(Color.Transparent, highlight, Color.Transparent),
+                    start = Offset.Zero,
+                    end = Offset(bandWidth, bandWidth * 0.55f)
                 )
-            )
+                onDrawBehind {
+                    val shiftX = progress.value * (size.width + bandWidth) - bandWidth
+                    withTransform({ translate(left = shiftX, top = 0f) }) {
+                        drawRect(
+                            brush = shimmerBrush,
+                            topLeft = Offset.Zero,
+                            size = size.copy(width = bandWidth)
+                        )
+                    }
+                }
+            }
     )
+}
+
+@Composable
+fun GameCardSkeleton(
+    modifier: Modifier = Modifier
+) {
+    val ext = LudexThemeExtras.colors
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.hairlineBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp)
+        ) {
+            ShimmerBox(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ShimmerBox(
+                    modifier = Modifier
+                        .fillMaxWidth(0.62f)
+                        .height(20.dp)
+                )
+                ShimmerBox(
+                    modifier = Modifier
+                        .fillMaxWidth(0.38f)
+                        .height(13.dp)
+                )
+                ShimmerBox(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .height(12.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    ShimmerBox(modifier = Modifier.width(42.dp).height(22.dp))
+                    ShimmerBox(modifier = Modifier.width(72.dp).height(22.dp))
+                    ShimmerBox(modifier = Modifier.width(64.dp).height(22.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactCardSkeleton(
+    modifier: Modifier = Modifier
+) {
+    val ext = LudexThemeExtras.colors
+    Surface(
+        modifier = modifier.width(248.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.hairlineBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ShimmerBox(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+            )
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.70f).height(18.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.45f).height(12.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.92f).height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ShimmerBox(modifier = Modifier.width(40.dp).height(20.dp))
+                    ShimmerBox(modifier = Modifier.width(68.dp).height(20.dp))
+                }
+            }
+        }
+    }
 }
 
 @Composable

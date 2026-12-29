@@ -32,9 +32,11 @@ import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlaylistAddCheck
@@ -67,7 +69,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.SubscriptionConfig
@@ -75,6 +78,7 @@ import com.example.model.GameSummary
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.components.PillTag
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.matchesStatusList
 import com.example.ui.theme.AccentTheme
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LudexThemeExtras
@@ -100,6 +104,7 @@ fun ProfileScreen(
     onOpenSavedList: (String) -> Unit,
     onOpenHistoryTab: () -> Unit,
     onSignOut: () -> Unit,
+    offlineGuideCount: Int = 0,
     modifier: Modifier = Modifier,
     onSignInSuccess: () -> Unit = {}
 ) {
@@ -113,9 +118,17 @@ fun ProfileScreen(
 
     val customListCounts = remember(availableCustomLists, bookmarkedGames) {
         availableCustomLists.map { listName ->
-            listName to bookmarkedGames.count { it.customList.equals(listName, ignoreCase = true) }
+            listName to bookmarkedGames.count { matchesStatusList(it.customList, listName) }
         }
     }
+    val completedCount = remember(bookmarkedGames) {
+        bookmarkedGames.count { matchesStatusList(it.customList, "Completed") }
+    }
+    val completionRatio = remember(bookmarkedGames.size, completedCount) {
+        if (bookmarkedGames.isEmpty()) 0f
+        else (completedCount.toFloat() / bookmarkedGames.size.toFloat()).coerceIn(0f, 1f)
+    }
+    val completionPercent = (completionRatio * 100f).toInt()
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -516,6 +529,32 @@ fun ProfileScreen(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatTileCard(
+                            icon = Icons.Rounded.CheckCircle,
+                            label = stringResource(R.string.profile_stat_completion),
+                            value = "$completionPercent%",
+                            caption = "$completedCount of ${bookmarkedGames.size} completed",
+                            progress = completionRatio,
+                            testTag = "profile_stat_completion_card",
+                            onClick = { if (isPro) onOpenSavedList("Completed") else onOpenProModal() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTileCard(
+                            icon = Icons.Rounded.OfflinePin,
+                            label = stringResource(R.string.profile_stat_offline_guides),
+                            value = offlineGuideCount.toString(),
+                            caption = if (isPro) "Saved offline" else "Pro feature",
+                            progress = null,
+                            testTag = "profile_stat_offline_guides_card",
+                            onClick = if (isPro) onOpenSavedTab else onOpenProModal,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
                     // Breakdown chips for Custom Lists
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -787,19 +826,24 @@ private fun ProfileAvatar(
         contentAlignment = Alignment.Center
     ) {
         if (!photoUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
+            var avatarState by remember(photoUrl) {
+                mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+            }
+            val avatarRequest = remember(context, photoUrl) {
+                ImageRequest.Builder(context)
                     .data(photoUrl)
+                    .size(160, 160)
                     .crossfade(true)
-                    .build(),
+                    .build()
+            }
+            if (avatarState !is AsyncImagePainter.State.Success) {
+                AvatarInitials(initials)
+            }
+            AsyncImage(
+                model = avatarRequest,
                 contentDescription = displayName,
                 contentScale = ContentScale.Crop,
-                loading = {
-                    AvatarInitials(initials)
-                },
-                error = {
-                    AvatarInitials(initials)
-                },
+                onState = { avatarState = it },
                 modifier = Modifier.fillMaxSize()
             )
         } else {

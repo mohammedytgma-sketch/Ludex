@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +78,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.onGoogleSignInClicked
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -240,6 +242,8 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
+        // Let the initial frame finish WindowManager sync before querying Credential Manager IPC
+        delay(350)
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -250,7 +254,7 @@ fun AuthScreen(
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "floating_glass_icons")
-    val driftPhase by infiniteTransition.animateFloat(
+    val driftPhaseState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -259,7 +263,7 @@ fun AuthScreen(
         ),
         label = "tile_drift_phase"
     )
-    val glowPulse by infiniteTransition.animateFloat(
+    val glowPulseState = infiniteTransition.animateFloat(
         initialValue = 0.16f,
         targetValue = 0.25f,
         animationSpec = infiniteRepeatable(
@@ -268,6 +272,16 @@ fun AuthScreen(
         ),
         label = "radial_glow_pulse"
     )
+
+    val bottomVignetteBrush = remember {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.50f to Color.Transparent,
+            0.70f to ObsidianBlack.copy(alpha = 0.68f),
+            0.84f to ObsidianBlack.copy(alpha = 0.96f),
+            1.0f to ObsidianBlack
+        )
+    }
 
     Box(
         modifier = modifier
@@ -297,17 +311,18 @@ fun AuthScreen(
                     radius = rimRadius
                 )
                 onDrawBehind {
+                    val pulse = glowPulseState.value
                     drawCircle(
                         brush = primaryBrush,
                         radius = primaryRadius,
                         center = centerOffset,
-                        alpha = glowPulse
+                        alpha = pulse
                     )
                     drawCircle(
                         brush = rimBrush,
                         radius = rimRadius,
                         center = rimCenter,
-                        alpha = glowPulse
+                        alpha = pulse
                     )
                 }
             }
@@ -320,16 +335,12 @@ fun AuthScreen(
             val containerHeight = maxHeight
 
             FloatingGamingTiles.forEach { spec ->
-                val wave = sin((driftPhase + spec.phaseOffsetRad).toDouble()).toFloat()
-                val bobDp = wave * spec.bobAmplitudeDp
-                val tiltDeg = spec.baseRotationDeg + (wave * spec.tiltRangeDeg)
                 val centerX = containerWidth * spec.xFraction - (spec.tileSize / 2)
                 val centerY = containerHeight * spec.yFraction - (spec.tileSize / 2)
 
                 FloatingGlassIconTile(
                     spec = spec,
-                    bobOffsetDp = bobDp,
-                    rotationDeg = tiltDeg,
+                    driftPhaseState = driftPhaseState,
                     modifier = Modifier.offset(x = centerX, y = centerY)
                 )
             }
@@ -338,15 +349,7 @@ fun AuthScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.50f to Color.Transparent,
-                            0.70f to ObsidianBlack.copy(alpha = 0.68f),
-                            0.84f to ObsidianBlack.copy(alpha = 0.96f),
-                            1.0f to ObsidianBlack
-                        )
-                    )
+                    .background(bottomVignetteBrush)
             )
         }
 
@@ -367,19 +370,24 @@ fun AuthScreen(
                 Box(
                     modifier = Modifier
                         .size(11.dp)
-                        .drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        NeonLime.copy(alpha = 0.55f),
-                                        Color.Transparent
-                                    ),
-                                    center = center,
-                                    radius = size.maxDimension * 1.45f
+                        .drawWithCache {
+                            val glowCenter = Offset(size.width / 2f, size.height / 2f)
+                            val glowRadius = size.maxDimension * 1.45f
+                            val glowBrush = Brush.radialGradient(
+                                colors = listOf(
+                                    NeonLime.copy(alpha = 0.55f),
+                                    Color.Transparent
                                 ),
-                                radius = size.maxDimension * 1.45f,
-                                center = center
+                                center = glowCenter,
+                                radius = glowRadius
                             )
+                            onDrawBehind {
+                                drawCircle(
+                                    brush = glowBrush,
+                                    radius = glowRadius,
+                                    center = glowCenter
+                                )
+                            }
                         }
                         .clip(RoundedCornerShape(3.dp))
                         .background(AuthPrimaryGreen)
@@ -519,91 +527,96 @@ fun AuthScreen(
 @Composable
 private fun FloatingGlassIconTile(
     spec: FloatingTileSpec,
-    bobOffsetDp: Float,
-    rotationDeg: Float,
+    driftPhaseState: State<Float>,
     modifier: Modifier = Modifier
 ) {
     val cornerRadius = if (spec.isHero) 26.dp else 18.dp
-    val shape = RoundedCornerShape(cornerRadius)
-    val tintColor = if (spec.useLimeIcon) NeonLime else Color.White.copy(alpha = 0.90f)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val tintColor = remember(spec.useLimeIcon) {
+        if (spec.useLimeIcon) NeonLime else Color.White.copy(alpha = 0.90f)
+    }
+    val tileFillBrush = remember(spec.isHero) {
+        if (spec.isHero) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.12f),
+                    Color(0xFF141911).copy(alpha = 0.78f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.08f),
+                    Color.White.copy(alpha = 0.03f)
+                )
+            )
+        }
+    }
+    val borderBrush = remember(spec.isHero, spec.useLimeIcon) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (spec.isHero) 0.30f else 0.18f),
+                Color.White.copy(alpha = 0.06f),
+                NeonLime.copy(alpha = if (spec.isHero) 0.48f else if (spec.useLimeIcon) 0.30f else 0.14f)
+            )
+        )
+    }
+    val sheenBrush = remember(spec.isHero) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (spec.isHero) 0.14f else 0.07f),
+                Color.Transparent,
+                NeonLime.copy(alpha = if (spec.isHero) 0.09f else 0.03f)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(180f, 180f)
+        )
+    }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(spec.tileSize)
             .graphicsLayer {
-                translationY = bobOffsetDp * density
-                rotationZ = rotationDeg
+                val wave = sin((driftPhaseState.value + spec.phaseOffsetRad).toDouble()).toFloat()
+                translationY = wave * spec.bobAmplitudeDp * density
+                rotationZ = spec.baseRotationDeg + (wave * spec.tiltRangeDeg)
                 alpha = spec.depthAlpha
             }
             .then(
                 if (spec.isHero) {
-                    Modifier.drawBehind {
+                    Modifier.drawWithCache {
+                        val haloCenter = Offset(size.width / 2f, size.height / 2f)
                         val haloRadius = size.maxDimension * 0.92f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    NeonLime.copy(alpha = 0.28f),
-                                    NeonLime.copy(alpha = 0.08f),
-                                    Color.Transparent
-                                ),
-                                center = center,
-                                radius = haloRadius
+                        val haloBrush = Brush.radialGradient(
+                            colors = listOf(
+                                NeonLime.copy(alpha = 0.28f),
+                                NeonLime.copy(alpha = 0.08f),
+                                Color.Transparent
                             ),
-                            radius = haloRadius,
-                            center = center
+                            center = haloCenter,
+                            radius = haloRadius
                         )
+                        onDrawBehind {
+                            drawCircle(
+                                brush = haloBrush,
+                                radius = haloRadius,
+                                center = haloCenter
+                            )
+                        }
                     }
                 } else {
                     Modifier
                 }
             )
-            .clip(shape)
-            .background(
-                if (spec.isHero) {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.12f),
-                            Color(0xFF141911).copy(alpha = 0.78f)
-                        )
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.08f),
-                            Color.White.copy(alpha = 0.03f)
-                        )
-                    )
-                }
-            )
+            .background(brush = tileFillBrush, shape = shape)
+            .background(brush = sheenBrush, shape = shape)
             .border(
                 width = if (spec.isHero) 1.25.dp else 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (spec.isHero) 0.30f else 0.18f),
-                        Color.White.copy(alpha = 0.06f),
-                        NeonLime.copy(alpha = if (spec.isHero) 0.48f else if (spec.useLimeIcon) 0.30f else 0.14f)
-                    )
-                ),
+                brush = borderBrush,
                 shape = shape
             )
     ) {
-        // Subtle frosted diagonal glass reflection inside each tile
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (spec.isHero) 0.14f else 0.07f),
-                            Color.Transparent,
-                            NeonLime.copy(alpha = if (spec.isHero) 0.09f else 0.03f)
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(180f, 180f)
-                    )
-                )
-        )
 
         when (spec.icon) {
             GamingTileIcon.CONTROLLER -> Icon(
@@ -659,49 +672,28 @@ private fun DpadVectorIcon(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val armThickness = size.minDimension * 0.30f
-        val armLength = size.minDimension * 0.86f
-        val corner = CornerRadius(armThickness * 0.28f, armThickness * 0.28f)
-        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    Box(
+        modifier = modifier.drawWithCache {
+            val armThickness = size.minDimension * 0.30f
+            val armLength = size.minDimension * 0.86f
+            val corner = CornerRadius(armThickness * 0.28f, armThickness * 0.28f)
+            val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val fillTint = color.copy(alpha = 0.14f)
+            val hTopLeft = Offset((size.width - armLength) / 2f, (size.height - armThickness) / 2f)
+            val hSize = Size(armLength, armThickness)
+            val vTopLeft = Offset((size.width - armThickness) / 2f, (size.height - armLength) / 2f)
+            val vSize = Size(armThickness, armLength)
+            val dotRadius = size.minDimension * 0.085f
 
-        // Horizontal bar
-        drawRoundRect(
-            color = color.copy(alpha = 0.14f),
-            topLeft = Offset((size.width - armLength) / 2f, (size.height - armThickness) / 2f),
-            size = Size(armLength, armThickness),
-            cornerRadius = corner
-        )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset((size.width - armLength) / 2f, (size.height - armThickness) / 2f),
-            size = Size(armLength, armThickness),
-            cornerRadius = corner,
-            style = stroke
-        )
-
-        // Vertical bar
-        drawRoundRect(
-            color = color.copy(alpha = 0.14f),
-            topLeft = Offset((size.width - armThickness) / 2f, (size.height - armLength) / 2f),
-            size = Size(armThickness, armLength),
-            cornerRadius = corner
-        )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset((size.width - armThickness) / 2f, (size.height - armLength) / 2f),
-            size = Size(armThickness, armLength),
-            cornerRadius = corner,
-            style = stroke
-        )
-
-        // Center lime-green highlight dot
-        drawCircle(
-            color = accentColor,
-            radius = size.minDimension * 0.085f,
-            center = center
-        )
-    }
+            onDrawBehind {
+                drawRoundRect(color = fillTint, topLeft = hTopLeft, size = hSize, cornerRadius = corner)
+                drawRoundRect(color = color, topLeft = hTopLeft, size = hSize, cornerRadius = corner, style = stroke)
+                drawRoundRect(color = fillTint, topLeft = vTopLeft, size = vSize, cornerRadius = corner)
+                drawRoundRect(color = color, topLeft = vTopLeft, size = vSize, cornerRadius = corner, style = stroke)
+                drawCircle(color = accentColor, radius = dotRadius, center = center)
+            }
+        }
+    )
 }
 
 @Composable
@@ -710,57 +702,66 @@ private fun ControllerSymbolIcon(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val strokeWidth = 2.4.dp.toPx()
-        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val inset = strokeWidth * 1.1f
-        val drawW = size.width - inset * 2f
-        val drawH = size.height - inset * 2f
-
-        when (symbol) {
-            GamingTileIcon.SYMBOL_TRIANGLE -> {
-                val path = Path().apply {
+    Box(
+        modifier = modifier.drawWithCache {
+            val strokeWidth = 2.4.dp.toPx()
+            val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val inset = strokeWidth * 1.1f
+            val drawW = size.width - inset * 2f
+            val drawH = size.height - inset * 2f
+            val trianglePath = if (symbol == GamingTileIcon.SYMBOL_TRIANGLE) {
+                Path().apply {
                     moveTo(size.width / 2f, inset)
                     lineTo(size.width - inset, size.height - inset)
                     lineTo(inset, size.height - inset)
                     close()
                 }
-                drawPath(path = path, color = color, style = stroke)
+            } else {
+                null
             }
-            GamingTileIcon.SYMBOL_CIRCLE -> {
-                drawCircle(
-                    color = color,
-                    radius = minOf(drawW, drawH) / 2f,
-                    center = center,
-                    style = stroke
-                )
+            val circleRadius = minOf(drawW, drawH) / 2f
+            val squareTopLeft = Offset(inset + drawW * 0.05f, inset + drawH * 0.05f)
+            val squareSize = Size(drawW * 0.90f, drawH * 0.90f)
+            val squareCorner = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+
+            onDrawBehind {
+                when (symbol) {
+                    GamingTileIcon.SYMBOL_TRIANGLE -> {
+                        if (trianglePath != null) {
+                            drawPath(path = trianglePath, color = color, style = stroke)
+                        }
+                    }
+                    GamingTileIcon.SYMBOL_CIRCLE -> {
+                        drawCircle(color = color, radius = circleRadius, center = center, style = stroke)
+                    }
+                    GamingTileIcon.SYMBOL_CROSS -> {
+                        drawLine(
+                            color = color,
+                            start = Offset(inset + drawW * 0.06f, inset + drawH * 0.06f),
+                            end = Offset(size.width - inset - drawW * 0.06f, size.height - inset - drawH * 0.06f),
+                            strokeWidth = strokeWidth,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = color,
+                            start = Offset(size.width - inset - drawW * 0.06f, inset + drawH * 0.06f),
+                            end = Offset(inset + drawW * 0.06f, size.height - inset - drawH * 0.06f),
+                            strokeWidth = strokeWidth,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    GamingTileIcon.SYMBOL_SQUARE -> {
+                        drawRoundRect(
+                            color = color,
+                            topLeft = squareTopLeft,
+                            size = squareSize,
+                            cornerRadius = squareCorner,
+                            style = stroke
+                        )
+                    }
+                    else -> Unit
+                }
             }
-            GamingTileIcon.SYMBOL_CROSS -> {
-                drawLine(
-                    color = color,
-                    start = Offset(inset + drawW * 0.06f, inset + drawH * 0.06f),
-                    end = Offset(size.width - inset - drawW * 0.06f, size.height - inset - drawH * 0.06f),
-                    strokeWidth = strokeWidth,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = color,
-                    start = Offset(size.width - inset - drawW * 0.06f, inset + drawH * 0.06f),
-                    end = Offset(inset + drawW * 0.06f, size.height - inset - drawH * 0.06f),
-                    strokeWidth = strokeWidth,
-                    cap = StrokeCap.Round
-                )
-            }
-            GamingTileIcon.SYMBOL_SQUARE -> {
-                drawRoundRect(
-                    color = color,
-                    topLeft = Offset(inset + drawW * 0.05f, inset + drawH * 0.05f),
-                    size = Size(drawW * 0.90f, drawH * 0.90f),
-                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                    style = stroke
-                )
-            }
-            else -> Unit
         }
-    }
+    )
 }

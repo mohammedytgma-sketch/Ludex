@@ -69,13 +69,21 @@ data class GameSummary(
 data class QaMessage(
     val id: String,
     val isUser: Boolean,
-    val text: String
+    val text: String,
+    val isPriority: Boolean = false
 )
 
 sealed interface SearchUiState {
     data object Idle : SearchUiState
     data class Loading(val query: String) : SearchUiState
-    data class Results(val query: String, val items: List<GameSummary>) : SearchUiState
+    data class Results(
+        val query: String,
+        val items: List<GameSummary>,
+        val page: Int = 1,
+        val isLoadingMore: Boolean = false,
+        val hasMore: Boolean = true,
+        val loadMoreError: String? = null
+    ) : SearchUiState
     data class Error(val query: String, val message: String) : SearchUiState
 }
 
@@ -103,6 +111,23 @@ sealed interface DeepDiveUiState {
     data object Loading : DeepDiveUiState
     data class Success(val guide: GameDeepDiveGuide) : DeepDiveUiState
     data class Error(val message: String) : DeepDiveUiState
+}
+
+data class DeviceOptimizationResult(
+    val deviceName: String,
+    val targetFps: String,
+    val resolution: String,
+    val graphicsPreset: String,
+    val settings: List<String>,
+    val sensitivityTips: List<String>,
+    val performanceNote: String
+)
+
+sealed interface DeviceOptimizerUiState {
+    data object Idle : DeviceOptimizerUiState
+    data object Loading : DeviceOptimizerUiState
+    data class Success(val result: DeviceOptimizationResult) : DeviceOptimizerUiState
+    data class Error(val message: String) : DeviceOptimizerUiState
 }
 
 data class StoreDeal(
@@ -157,6 +182,121 @@ enum class PlatformFilter(val label: String) {
     ALL("All"),
     PC_CONSOLE("PC & Console"),
     MOBILE("Mobile")
+}
+
+enum class SearchSortOption(val label: String, val subtitle: String) {
+    MOST_POPULAR("Most Popular", "Best acclaim & relevance first"),
+    HIGHEST_RATED("Highest Rated", "Critic & player scores high to low"),
+    RELEASE_DATE("Release Date", "Newest & upcoming releases first")
+}
+
+val SEARCH_GENRE_FILTERS = listOf(
+    "All",
+    "Action",
+    "RPG",
+    "Racing",
+    "Shooter",
+    "Sports",
+    "Adventure",
+    "Horror"
+)
+
+fun GameSummary.matchesGenreFilter(genreFilter: String): Boolean {
+    val clean = genreFilter.trim()
+    if (clean.isEmpty() || clean.equals("All", ignoreCase = true)) return true
+    val needle = clean.lowercase()
+    val haystack = buildString {
+        append(primaryGenre).append(' ')
+        genres.forEach { append(it).append(' ') }
+        append(shortSummary)
+    }.lowercase()
+    return when (needle) {
+        "rpg" -> "rpg" in haystack || "role-playing" in haystack || "role playing" in haystack
+        "action" -> "action" in haystack || "hack" in haystack || "soulslike" in haystack || "platformer" in haystack
+        "racing" -> "racing" in haystack || "driving" in haystack || "motorsport" in haystack || "rally" in haystack
+        "shooter" -> "shooter" in haystack || "fps" in haystack || "tps" in haystack || "battle royale" in haystack
+        "sports" -> "sport" in haystack || "football" in haystack || "soccer" in haystack || "basketball" in haystack || "tennis" in haystack
+        "adventure" -> "adventure" in haystack || "open-world" in haystack || "open world" in haystack || "exploration" in haystack
+        "horror" -> "horror" in haystack || "survival horror" in haystack
+        else -> needle in haystack
+    }
+}
+
+fun GameSummary.popularityRatingRank(): Double {
+    val critic = criticScore?.toDouble() ?: 0.0
+    val user = (userScore ?: 0.0) * 10.0
+    val hasScore = criticScore != null || userScore != null
+    val weighted = when {
+        criticScore != null && userScore != null -> (critic * 0.65) + (user * 0.35)
+        criticScore != null -> critic
+        userScore != null -> user
+        else -> 0.0
+    }
+    return weighted + (if (hasScore) 15.0 else 0.0)
+}
+
+private fun GameSummary.parsedReleaseYear(): Int {
+    val match = Regex("\\b(19|20)\\d{2}\\b").find(releaseYear)
+        ?: Regex("\\b(19|20)\\d{2}\\b").find(releaseDate)
+    return match?.value?.toIntOrNull() ?: 0
+}
+
+fun List<GameSummary>.applyGenreAndSort(
+    genreFilter: String,
+    sortOption: SearchSortOption,
+    relevanceQuery: String = ""
+): List<GameSummary> {
+    val filtered = filter { it.matchesGenreFilter(genreFilter) }
+    val needle = relevanceQuery.trim().lowercase().replace(Regex("[^a-z0-9 ]+"), " ").trim()
+    val hasRelevance = needle.isNotEmpty() &&
+        !needle.startsWith("genre ") &&
+        !needle.startsWith("discover ")
+
+    return when (sortOption) {
+        SearchSortOption.MOST_POPULAR -> {
+            if (hasRelevance) {
+                filtered.sortedWith(
+                    compareByDescending<GameSummary> { game ->
+                        val titleLower = game.title.lowercase().replace(Regex("[^a-z0-9 ]+"), " ")
+                        when {
+                            titleLower.trim() == needle -> 3
+                            titleLower.startsWith(needle) -> 2
+                            needle in titleLower -> 1
+                            else -> 0
+                        }
+                    }.thenByDescending { it.popularityRatingRank() }
+                        .thenByDescending { it.criticScore ?: -1 }
+                        .thenByDescending { it.userScore ?: -1.0 }
+                )
+            } else {
+                filtered.sortedWith(
+                    compareByDescending<GameSummary> { it.popularityRatingRank() }
+                        .thenByDescending { it.criticScore ?: -1 }
+                        .thenByDescending { it.userScore ?: -1.0 }
+                        .thenBy { it.title.lowercase() }
+                )
+            }
+        }
+
+        SearchSortOption.HIGHEST_RATED -> {
+            filtered.sortedWith(
+                compareByDescending<GameSummary> { it.criticScore ?: -1 }
+                    .thenByDescending { it.userScore ?: -1.0 }
+                    .thenByDescending { it.parsedReleaseYear() }
+                    .thenBy { it.title.lowercase() }
+            )
+        }
+
+        SearchSortOption.RELEASE_DATE -> {
+            filtered.sortedWith(
+                compareByDescending<GameSummary> {
+                    val y = it.parsedReleaseYear()
+                    if (y == 0) 9999 else y
+                }.thenByDescending { it.popularityRatingRank() }
+                    .thenBy { it.title.lowercase() }
+            )
+        }
+    }
 }
 
 private val MOBILE_PLATFORM_TOKENS = listOf("ios", "android", "mobile", "iphone", "ipad")
