@@ -258,6 +258,8 @@ class LudexViewModel(
     private var searchJob: Job? = null
     private var loadMoreSearchJob: Job? = null
     private var autocompleteJob: Job? = null
+    private var searchArtworkDedupJob: Job? = null
+    private var autocompleteArtworkDedupJob: Job? = null
     private var discoverMoreJob: Job? = null
     private var lastSearchRawQuery: String? = null
     private var detailJob: Job? = null
@@ -752,9 +754,9 @@ class LudexViewModel(
             return
         }
         val localMatches = findLocalAutocompleteMatches(trimmed, filter)
-            .applyGenreAndSort("All", SearchSortOption.RELEASE_DATE)
+            .applyGenreAndSort("All", SearchSortOption.RELEASE_DATE, relevanceQuery = trimmed)
         _autocompleteSuggestions.value = localMatches.take(6)
-        localMatches.take(6).forEach { requestArtwork(it.title) }
+        ensureUniqueArtworkForList(localMatches.take(6).map { it.title }, isAutocomplete = true)
 
         autocompleteJob = viewModelScope.launch {
             _autocompleteLoading.value = true
@@ -763,13 +765,13 @@ class LudexViewModel(
                 val remoteMatches = repository.fetchAutocompleteSuggestions(trimmed, filter)
                 val merged = (remoteMatches + localMatches)
                     .distinctBy { normalizeGameId(it.title) }
-                    .applyGenreAndSort("All", SearchSortOption.RELEASE_DATE)
+                    .applyGenreAndSort("All", SearchSortOption.RELEASE_DATE, relevanceQuery = trimmed)
                     .take(6)
                 if (_searchQuery.value.trim().equals(trimmed, ignoreCase = true) &&
                     _searchPlatformFilter.value == filter
                 ) {
                     _autocompleteSuggestions.value = merged
-                    merged.forEach { requestArtwork(it.title) }
+                    ensureUniqueArtworkForList(merged.map { it.title }, isAutocomplete = true)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -778,6 +780,45 @@ class LudexViewModel(
             } finally {
                 _autocompleteLoading.value = false
             }
+        }
+    }
+
+    /**
+     * Resolves artwork sequentially in display order so the top (newest/active) entry claims
+     * the primary official artwork first and every subsequent entry in the same search or
+     * autocomplete list receives a distinct image URL instead of repeating the same thumbnail.
+     */
+    private fun ensureUniqueArtworkForList(titles: List<String>, isAutocomplete: Boolean) {
+        val cleanTitles = titles
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { normalizeGameId(it) }
+        if (cleanTitles.isEmpty()) return
+
+        val job = viewModelScope.launch {
+            val reservedUrls = mutableSetOf<String>()
+            for (title in cleanTitles) {
+                val gameId = normalizeGameId(title)
+                attemptedArtworkIds.add(gameId)
+                try {
+                    val resolved = repository.resolveDistinctArtwork(title, reservedUrls)
+                    if (!resolved.isNullOrBlank()) {
+                        reservedUrls.add(resolved)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Distinct cover art lookup failed for '$title': ${e.message}")
+                }
+            }
+        }
+
+        if (isAutocomplete) {
+            autocompleteArtworkDedupJob?.cancel()
+            autocompleteArtworkDedupJob = job
+        } else {
+            searchArtworkDedupJob?.cancel()
+            searchArtworkDedupJob = job
         }
     }
 
@@ -848,6 +889,8 @@ class LudexViewModel(
     fun clearSearch() {
         searchJob?.cancel()
         loadMoreSearchJob?.cancel()
+        searchArtworkDedupJob?.cancel()
+        autocompleteArtworkDedupJob?.cancel()
         dismissAutocomplete()
         lastSearchRawQuery = null
         rawSearchResults = emptyList()
@@ -991,7 +1034,7 @@ class LudexViewModel(
                 hasMore = memHit.isNotEmpty(),
                 loadMoreError = null
             )
-            memHit.forEach { game -> requestArtwork(game.title) }
+            ensureUniqueArtworkForList(displayItems.map { it.title }, isAutocomplete = false)
             viewModelScope.launch {
                 delay(400)
                 prefetchGameDossiers(displayItems.take(3).map { it.title })
@@ -1020,7 +1063,7 @@ class LudexViewModel(
                     hasMore = results.isNotEmpty(),
                     loadMoreError = null
                 )
-                results.forEach { game -> requestArtwork(game.title) }
+                ensureUniqueArtworkForList(displayItems.map { it.title }, isAutocomplete = false)
                 viewModelScope.launch {
                     delay(400)
                     prefetchGameDossiers(displayItems.take(3).map { it.title })
@@ -1082,7 +1125,7 @@ class LudexViewModel(
                         hasMore = added.isNotEmpty(),
                         loadMoreError = null
                     )
-                    added.forEach { requestArtwork(it.title) }
+                    ensureUniqueArtworkForList(displayItems.map { it.title }, isAutocomplete = false)
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Load more search timed out for $rawQuery", e)

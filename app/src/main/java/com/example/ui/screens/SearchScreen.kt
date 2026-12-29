@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -51,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +81,7 @@ import com.example.ui.components.GameCardSkeleton
 import com.example.ui.components.GameCoverArtwork
 import com.example.ui.components.GameSummaryCard
 import com.example.ui.components.PlatformFilterBar
+import com.example.ui.components.PrefetchCoverArtwork
 import com.example.ui.components.ScoreTagPill
 import com.example.ui.components.SearchFilterSheet
 import com.example.ui.components.SectionHeader
@@ -533,7 +536,20 @@ fun SearchScreen(
                 }
 
                 is SearchUiState.Results -> {
+                    val resultsListState = rememberLazyListState()
+                    val upcomingResultTitles by remember(searchState.items) {
+                        derivedStateOf {
+                            val lastVisible = resultsListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                            val startIdx = (lastVisible - 0).coerceAtLeast(0)
+                            searchState.items
+                                .drop(startIdx)
+                                .take(6)
+                                .map { it.title }
+                        }
+                    }
+                    PrefetchCoverArtwork(titles = upcomingResultTitles)
                     LazyColumn(
+                        state = resultsListState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -681,6 +697,7 @@ private fun AutocompleteDropdownCard(
     onSeeAllClick: () -> Unit
 ) {
     val ext = LudexThemeExtras.colors
+    PrefetchCoverArtwork(titles = remember(suggestions) { suggestions.map { it.title } })
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,

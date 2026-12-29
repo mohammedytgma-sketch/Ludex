@@ -77,7 +77,7 @@ class GameRepository(
     }
 
     private fun buildSearchCacheKey(query: String, platformFilter: PlatformFilter): String =
-        "cv${CACHE_VERSION}::${platformFilter.name}::${query.trim().lowercase()}"
+        "s3_cv${CACHE_VERSION}::${platformFilter.name}::${query.trim().lowercase()}"
 
     fun getCachedDossierSync(title: String): GameDossier? =
         dossierMemoryCache.get(normalizeGameId(title))
@@ -197,6 +197,78 @@ class GameRepository(
             )
         )
         return replacement?.imageUrl
+    }
+
+    /**
+     * Resolves a cover art URL for [title] that does not collide with any URL already claimed
+     * by another entry in the same search/autocomplete list ([reservedUrls]).
+     */
+    suspend fun resolveDistinctArtwork(
+        title: String,
+        reservedUrls: Set<String>
+    ): String? {
+        val gameId = normalizeGameId(title)
+        val failedSet = synchronized(failedArtworkUrls) {
+            failedArtworkUrls[gameId]?.toSet().orEmpty()
+        }
+        val excluded = failedSet + reservedUrls
+
+        // Fast path: keep current cached URL when valid and unique in this list
+        val cached = dao.getArtworkById(gameId)
+        val isCurrentVersion = cached?.source?.startsWith(ARTWORK_SOURCE_VERSION) == true
+        if (cached != null && isCurrentVersion &&
+            !cached.imageUrl.isNullOrBlank() &&
+            cached.imageUrl !in excluded
+        ) {
+            return cached.imageUrl
+        }
+
+        // Fast path #2: grab the next pre-fetched distinct candidate from memory cache
+        val queued = fallbackArtworkCache.get(gameId)
+        if (queued != null) {
+            val next = synchronized(queued) {
+                queued.firstOrNull { it.first !in excluded }
+            }
+            if (next != null) {
+                dao.upsertArtwork(
+                    GameArtworkEntity(
+                        gameId = gameId,
+                        imageUrl = next.first,
+                        source = "$ARTWORK_SOURCE_VERSION${next.second}",
+                        fetchedAt = System.currentTimeMillis()
+                    )
+                )
+                return next.first
+            }
+        }
+
+        // Fetch fresh season-specific candidates excluding every reserved/broken URL
+        val candidates = artworkService.fetchCoverArtCandidates(title, excludeUrls = excluded)
+        val distinct = candidates.firstOrNull()
+        if (distinct != null) {
+            if (candidates.size > 1) {
+                fallbackArtworkCache.put(
+                    gameId,
+                    candidates.drop(1).map { it.imageUrl to it.source }.toMutableList()
+                )
+            }
+            dao.upsertArtwork(
+                GameArtworkEntity(
+                    gameId = gameId,
+                    imageUrl = distinct.imageUrl,
+                    source = "$ARTWORK_SOURCE_VERSION${distinct.source}",
+                    fetchedAt = System.currentTimeMillis()
+                )
+            )
+            return distinct.imageUrl
+        }
+
+        // Last-resort fallback: if no distinct image exists anywhere, keep existing valid cover
+        return if (cached != null && isCurrentVersion && !cached.imageUrl.isNullOrBlank() && cached.imageUrl !in failedSet) {
+            cached.imageUrl
+        } else {
+            resolveCoverArtwork(title)
+        }
     }
 
     suspend fun ensureCloudProfile(

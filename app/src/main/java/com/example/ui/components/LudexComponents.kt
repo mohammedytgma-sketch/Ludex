@@ -77,9 +77,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.SportsEsports
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
+import coil.imageLoader
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
+import com.example.data.remote.toHeroUrl
+import com.example.data.remote.toThumbnailUrl
 import com.example.model.normalizeGameId
 import com.example.R
 import com.example.model.GameReview
@@ -159,18 +162,59 @@ fun ScoreTagPill(
     }
 }
 
+private const val LUDEX_IMAGE_USER_AGENT = "LudexGameEncyclopedia/1.0 (Android; contact@ludex.app)"
+
+/**
+ * Quietly resolves and pre-decodes lightweight 400px thumbnails into Coil's memory & disk cache
+ * for upcoming LazyColumn / LazyRow items so images appear instantaneously as the user scrolls.
+ */
+@Composable
+fun PrefetchCoverArtwork(titles: List<String>) {
+    val artworkUrls = LocalArtworkUrls.current
+    val requestArtwork = LocalRequestArtwork.current
+    val context = LocalContext.current
+
+    val distinctTitles = remember(titles) {
+        titles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+    LaunchedEffect(distinctTitles, artworkUrls) {
+        val loader = context.imageLoader
+        distinctTitles.forEach { title ->
+            val gameId = normalizeGameId(title)
+            val rawUrl = artworkUrls[gameId]
+            if (rawUrl.isNullOrBlank()) {
+                requestArtwork(title)
+            } else {
+                val thumbUrl = toThumbnailUrl(rawUrl)
+                val req = ImageRequest.Builder(context)
+                    .data(thumbUrl)
+                    .addHeader("User-Agent", LUDEX_IMAGE_USER_AGENT)
+                    .memoryCacheKey("thumb400_$thumbUrl")
+                    .diskCacheKey(thumbUrl)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .size(400, 300)
+                    .precision(Precision.INEXACT)
+                    .build()
+                loader.enqueue(req)
+            }
+        }
+    }
+}
+
 @Composable
 fun GameCoverArtwork(
     title: String,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 12.dp,
+    highRes: Boolean = false,
     badgeContent: @Composable (() -> Unit)? = null
 ) {
     val artworkUrls = LocalArtworkUrls.current
     val requestArtwork = LocalRequestArtwork.current
     val reportArtworkFailure = LocalReportArtworkFailure.current
     val gameId = normalizeGameId(title)
-    val imageUrl = artworkUrls[gameId]
+    val rawImageUrl = artworkUrls[gameId]
     val context = LocalContext.current
     val ext = LudexThemeExtras.colors
 
@@ -178,20 +222,28 @@ fun GameCoverArtwork(
         requestArtwork(title)
     }
 
-    val userAgent = "LudexGameEncyclopedia/1.0 (Android; contact@ludex.app)"
     val baseColor = if (ext.isDark) Color(0xFF0C0F14) else Color(0xFF171A20)
+    val thumbUrl = remember(rawImageUrl) { rawImageUrl?.let(::toThumbnailUrl) }
+    val requestUrl = remember(rawImageUrl, highRes) {
+        rawImageUrl?.let { if (highRes) toHeroUrl(it) else toThumbnailUrl(it) }
+    }
 
-    val imageRequest = remember(context, imageUrl) {
-        if (imageUrl.isNullOrBlank()) null else ImageRequest.Builder(context)
-            .data(imageUrl)
-            .addHeader("User-Agent", userAgent)
-            .memoryCacheKey("thumb_$imageUrl")
-            .diskCacheKey(imageUrl)
+    val imageRequest = remember(context, requestUrl, thumbUrl, highRes) {
+        if (requestUrl.isNullOrBlank()) null else ImageRequest.Builder(context)
+            .data(requestUrl)
+            .addHeader("User-Agent", LUDEX_IMAGE_USER_AGENT)
+            .memoryCacheKey(if (highRes) "hero_$requestUrl" else "thumb400_$requestUrl")
+            .apply {
+                if (highRes && !thumbUrl.isNullOrBlank()) {
+                    placeholderMemoryCacheKey("thumb400_$thumbUrl")
+                }
+            }
+            .diskCacheKey(requestUrl)
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
-            .size(640, 480)
+            .size(if (highRes) 1080 else 400, if (highRes) 608 else 300)
             .precision(Precision.INEXACT)
-            .crossfade(200)
+            .crossfade(150)
             .build()
     }
 
@@ -200,8 +252,8 @@ fun GameCoverArtwork(
             .clip(RoundedCornerShape(cornerRadius))
             .background(baseColor)
     ) {
-        if (imageRequest != null && !imageUrl.isNullOrBlank()) {
-            var imageState by remember(imageUrl) {
+        if (imageRequest != null && !rawImageUrl.isNullOrBlank()) {
+            var imageState by remember(requestUrl) {
                 mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
             }
 
@@ -216,8 +268,8 @@ fun GameCoverArtwork(
             when (imageState) {
                 is AsyncImagePainter.State.Loading -> ShimmerBox(modifier = Modifier.fillMaxSize())
                 is AsyncImagePainter.State.Error -> {
-                    LaunchedEffect(title, imageUrl) {
-                        reportArtworkFailure(title, imageUrl)
+                    LaunchedEffect(title, rawImageUrl) {
+                        reportArtworkFailure(title, rawImageUrl)
                     }
                     CoverFallbackArt(title = title)
                 }

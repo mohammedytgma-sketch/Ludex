@@ -8,6 +8,8 @@ import com.example.model.GameDossier
 import com.example.model.GameRecommendation
 import com.example.model.GameSummary
 import com.example.model.PlatformFilter
+import com.example.model.effectiveSeasonYear
+import com.example.model.franchiseRelevanceRank
 import com.example.model.normalizeGameId
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -521,7 +523,8 @@ class GeminiGameService {
             PlatformFilter.ALL -> ""
         }
         val prompt = "Return up to 6 real video game autocomplete suggestions matching \"$query\".$platformNote " +
-            "Expand abbreviations (e.g. GTA 6 -> Grand Theft Auto VI). For franchises/series, include chronological installments."
+            "Expand abbreviations and rebrands (e.g. GTA 6 -> Grand Theft Auto VI, PES -> eFootball 2026 / eFootball 2025 first, FIFA -> EA Sports FC 26 / EA Sports FC 25 first). " +
+            "For live-service or annual sports franchises, ALWAYS put the latest active 2025/2026 release/season FIRST, followed by older entries."
 
         val rawJson = runWithFallback(primaryAutocompleteModel, fallbackAutocompleteModel) { model ->
             model.generateContent(prompt).text.orEmpty()
@@ -571,23 +574,27 @@ class GeminiGameService {
 
             page == 1 ->
                 "Find up to 10 real video games for query \"$query\".$platformClause " +
-                    "If \"$query\" is a franchise/series (e.g. Forza, Forza Horizon, GTA, Halo, Resident Evil, Zelda, God of War), " +
-                    "return ALL mainline installments in CHRONOLOGICAL order from earliest to latest/upcoming " +
-                    "(e.g. Forza Horizon, Forza Horizon 2, Forza Horizon 3, Forza Horizon 4, Forza Horizon 5, Forza Horizon 6). " +
-                    "Do NOT include unrelated games before every matching series entry is listed. " +
+                    "For live-service or annual sports franchises and rebrands, ALWAYS return the latest active 2025/2026 release/season FIRST, " +
+                    "followed by older entries in reverse chronological order " +
+                    "(e.g. 'PES' -> 'eFootball 2026', 'eFootball 2025', 'eFootball 2024', 'eFootball 2023', 'eFootball 2022', 'eFootball PES 2021', 'eFootball PES 2020', 'PES 2019'; " +
+                    "'EA Sports FC' or 'FIFA' -> 'EA Sports FC 26', 'EA Sports FC 25', 'EA Sports FC 24', 'FIFA 23', 'FIFA 22'; " +
+                    "'PUBG Mobile' -> 'PUBG Mobile' current 2025/2026 active season first). " +
+                    "For other franchises/series (e.g. Forza Horizon, GTA, Resident Evil, Zelda), return mainline installments from NEWEST/upcoming down to earliest. " +
+                    "Do NOT include unrelated games before matching series entries. " +
+                    "Give distinct season-specific titles (include the year for annual sports releases). " +
                     "For upcoming titles set criticScore/userScore to null and releaseDate to 'TBA' or announced window. " +
                     "Keep shortSummary under 12 words."
 
             else ->
                 "List up to 8 MORE real games matching \"$query\" (batch $page).$platformClause$excludeClause " +
-                    "Continue with remaining franchise entries, spin-offs, or closely related titles. " +
+                    "Continue with remaining franchise entries, older seasons, or closely related titles. " +
                     "Keep shortSummary under 12 words."
         }
 
         val retryPrompt = when {
             isDiscover -> "List 6 acclaimed video games not in [${compactExcludes.take(16).joinToString(", ")}].$platformClause Very brief 8-word summaries."
             isGenre -> "List 6 \"$genre\" games not in [${compactExcludes.take(16).joinToString(", ")}].$platformClause Very brief 8-word summaries."
-            else -> "List up to 6 real games matching \"$query\" (include all series installments chronologically).$excludeClause Very brief 8-word summaries."
+            else -> "List up to 6 real games matching \"$query\" (latest 2025/2026 active seasons FIRST; e.g. PES -> eFootball 2026/2025, FIFA -> EA Sports FC 26/25).$excludeClause Very brief 8-word summaries."
         }
 
         val parsed = try {
@@ -610,9 +617,9 @@ class GeminiGameService {
             retrySearchWithFallback(retryPrompt, query)
         }
 
-        // Guarantee chronological ordering when results belong to a single franchise/series
+        // Guarantee newest active release/season first for franchise and sports searches
         return if (!isDiscover && !isGenre && page == 1) {
-            orderFranchiseResultsChronologically(query, parsed)
+            orderFranchiseResultsNewestFirst(query, parsed)
         } else {
             parsed
         }
@@ -629,34 +636,25 @@ class GeminiGameService {
         return list
     }
 
-    private fun orderFranchiseResultsChronologically(
+    private fun orderFranchiseResultsNewestFirst(
         rawQuery: String,
         items: List<GameSummary>
     ): List<GameSummary> {
         if (items.size < 2) return items
-        val needle = rawQuery.trim().lowercase().replace(Regex("[^a-z0-9 ]+"), " ").trim()
+        val needle = rawQuery.trim().lowercase().replace(Regex("[^a-z0-9 ]+"), " ")
+            .replace(Regex("\\s+"), " ").trim()
         if (needle.isEmpty()) return items
-        val matchingCount = items.count { game ->
-            val lower = game.title.lowercase().replace(Regex("[^a-z0-9 ]+"), " ")
-            needle in lower
-        }
-        if (matchingCount < 2) return items
         val (matching, others) = items.partition { game ->
-            val lower = game.title.lowercase().replace(Regex("[^a-z0-9 ]+"), " ")
-            needle in lower
+            franchiseRelevanceRank(needle, game.title) > 0
         }
+        if (matching.isEmpty()) return items
         val sortedMatching = matching.sortedWith(
-            compareBy<GameSummary> { extractSortYear(it) }
-                .thenBy { extractInstallmentOrder(it.title) }
+            compareByDescending<GameSummary> { it.effectiveSeasonYear() }
+                .thenByDescending { extractInstallmentOrder(it.title) }
+                .thenByDescending { franchiseRelevanceRank(needle, it.title) }
                 .thenBy { it.title.lowercase() }
         )
         return sortedMatching + others
-    }
-
-    private fun extractSortYear(game: GameSummary): Int {
-        val yearMatch = Regex("\\b(19|20)\\d{2}\\b").find(game.releaseYear)
-            ?: Regex("\\b(19|20)\\d{2}\\b").find(game.releaseDate)
-        return yearMatch?.value?.toIntOrNull() ?: 9999
     }
 
     private fun extractInstallmentOrder(title: String): Int {

@@ -426,10 +426,11 @@ private fun DetailProgressivePreview(
                 }
             }
 
-            // Instant 16:9 official cover artwork straight from Coil memory/disk cache
+            // Instant 16:9 full-res official hero artwork (opens at 0ms using cached thumbnail placeholder)
             GameCoverArtwork(
                 title = displayTitle,
                 cornerRadius = 16.dp,
+                highRes = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)

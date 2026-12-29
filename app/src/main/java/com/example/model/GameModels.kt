@@ -241,13 +241,76 @@ private fun GameSummary.parsedReleaseYear(): Int {
     return match?.value?.toIntOrNull() ?: 0
 }
 
+/**
+ * Computes the effective release / season year for sorting live-service and annual sports games.
+ * For example, "eFootball 2026" -> 2026, "EA Sports FC 25" -> 2025, "NBA 2K26" -> 2026,
+ * "F1 25" -> 2025, "eFootball PES 2021" -> 2021. Falls back to [parsedReleaseYear].
+ */
+fun GameSummary.effectiveSeasonYear(): Int {
+    val titleLower = title.lowercase()
+    val explicitYear = Regex("\\b(20\\d{2}|199\\d)\\b").findAll(titleLower)
+        .mapNotNull { it.value.toIntOrNull() }
+        .maxOrNull()
+    val twoKYear = Regex("\\b2k(\\d{2})\\b").find(titleLower)?.groupValues?.get(1)?.toIntOrNull()
+        ?.let { 2000 + it }
+    val sportsShortYear = if (
+        SPORTS_SHORT_YEAR_PREFIXES.any { it in titleLower }
+    ) {
+        Regex("\\b(1[5-9]|2[0-9]|3[0-5])\\b").findAll(titleLower)
+            .mapNotNull { it.value.toIntOrNull() }
+            .lastOrNull()
+            ?.let { 2000 + it }
+    } else null
+
+    val titleSeasonYear = listOfNotNull(explicitYear, twoKYear, sportsShortYear).maxOrNull() ?: 0
+    val release = parsedReleaseYear()
+    return maxOf(titleSeasonYear, release)
+}
+
+private val SPORTS_SHORT_YEAR_PREFIXES = listOf(
+    "ea sports fc",
+    "fc ",
+    "fifa ",
+    "pes ",
+    "f1 ",
+    "madden",
+    "nhl ",
+    "mlb the show",
+    "moto gp",
+    "motogp",
+    "wrc ",
+    "pga tour"
+)
+
+private val FRANCHISE_ALIAS_GROUPS = listOf(
+    listOf("pes", "pro evolution soccer", "winning eleven", "efootball", "e football"),
+    listOf("fifa", "ea sports fc", "ea fc", "easportsfc"),
+    listOf("pubg mobile", "battlegrounds mobile", "bgmi")
+)
+
+fun franchiseRelevanceRank(queryNeedle: String, title: String): Int {
+    if (queryNeedle.isEmpty()) return 0
+    val titleLower = title.lowercase().replace(Regex("[^a-z0-9 ]+"), " ").replace(Regex("\\s+"), " ").trim()
+    if (titleLower == queryNeedle) return 4
+    if (titleLower.startsWith("$queryNeedle ") || titleLower.startsWith(queryNeedle)) return 3
+    if (queryNeedle in titleLower) return 2
+    val matchingGroup = FRANCHISE_ALIAS_GROUPS.firstOrNull { group ->
+        group.any { alias -> queryNeedle == alias || queryNeedle.startsWith("$alias ") || alias in queryNeedle }
+    }
+    if (matchingGroup != null && matchingGroup.any { alias -> alias in titleLower }) {
+        return 3
+    }
+    return 0
+}
+
 fun List<GameSummary>.applyGenreAndSort(
     genreFilter: String,
     sortOption: SearchSortOption,
     relevanceQuery: String = ""
 ): List<GameSummary> {
     val filtered = filter { it.matchesGenreFilter(genreFilter) }
-    val needle = relevanceQuery.trim().lowercase().replace(Regex("[^a-z0-9 ]+"), " ").trim()
+    val needle = relevanceQuery.trim().lowercase().replace(Regex("[^a-z0-9 ]+"), " ")
+        .replace(Regex("\\s+"), " ").trim()
     val hasRelevance = needle.isNotEmpty() &&
         !needle.startsWith("genre ") &&
         !needle.startsWith("discover ")
@@ -256,15 +319,9 @@ fun List<GameSummary>.applyGenreAndSort(
         SearchSortOption.MOST_POPULAR -> {
             if (hasRelevance) {
                 filtered.sortedWith(
-                    compareByDescending<GameSummary> { game ->
-                        val titleLower = game.title.lowercase().replace(Regex("[^a-z0-9 ]+"), " ")
-                        when {
-                            titleLower.trim() == needle -> 3
-                            titleLower.startsWith(needle) -> 2
-                            needle in titleLower -> 1
-                            else -> 0
-                        }
-                    }.thenByDescending { it.popularityRatingRank() }
+                    compareByDescending<GameSummary> { franchiseRelevanceRank(needle, it.title) }
+                        .thenByDescending { it.effectiveSeasonYear() }
+                        .thenByDescending { it.popularityRatingRank() }
                         .thenByDescending { it.criticScore ?: -1 }
                         .thenByDescending { it.userScore ?: -1.0 }
                 )
@@ -282,7 +339,7 @@ fun List<GameSummary>.applyGenreAndSort(
             filtered.sortedWith(
                 compareByDescending<GameSummary> { it.criticScore ?: -1 }
                     .thenByDescending { it.userScore ?: -1.0 }
-                    .thenByDescending { it.parsedReleaseYear() }
+                    .thenByDescending { it.effectiveSeasonYear() }
                     .thenBy { it.title.lowercase() }
             )
         }
@@ -290,8 +347,16 @@ fun List<GameSummary>.applyGenreAndSort(
         SearchSortOption.RELEASE_DATE -> {
             filtered.sortedWith(
                 compareByDescending<GameSummary> {
-                    val y = it.parsedReleaseYear()
-                    if (y == 0) 9999 else y
+                    if (hasRelevance) (if (franchiseRelevanceRank(needle, it.title) > 0) 1 else 0) else 0
+                }.thenByDescending {
+                    val y = it.effectiveSeasonYear()
+                    when {
+                        y > 0 -> y
+                        it.releaseDate.contains("TBA", ignoreCase = true) ||
+                            it.releaseYear.contains("TBA", ignoreCase = true) ||
+                            it.releaseDate.contains("Upcoming", ignoreCase = true) -> 2027
+                        else -> 0
+                    }
                 }.thenByDescending { it.popularityRatingRank() }
                     .thenBy { it.title.lowercase() }
             )

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -32,6 +33,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +66,7 @@ import com.example.ui.components.GameCoverArtwork
 import com.example.ui.components.GameSummaryCard
 import com.example.ui.components.PillTag
 import com.example.ui.components.PlatformFilterBar
+import com.example.ui.components.PrefetchCoverArtwork
 import com.example.ui.components.ProHeaderButton
 import com.example.ui.components.ProRecommendationsSection
 import com.example.ui.components.ScoreTagPill
@@ -113,11 +117,33 @@ fun DiscoverScreen(
             .applyGenreAndSort("All", SearchSortOption.MOST_POPULAR)
     }
 
+    val listState = rememberLazyListState()
+    val headerSectionCount = remember(filteredRecent.isNotEmpty(), platformFilter) {
+        var count = 5 // hero + featured + recommendations + genres + section header
+        if (filteredRecent.isNotEmpty()) count += 1
+        if (platformFilter == PlatformFilter.ALL) count += 1
+        count
+    }
+    val upcomingTitles by remember(topRated, featured, mobileHits, headerSectionCount) {
+        derivedStateOf {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val nextTopStart = (lastVisible - headerSectionCount + 1).coerceAtLeast(0)
+            val nextTopTitles = topRated
+                .drop(nextTopStart)
+                .take(6)
+                .map { it.title }
+            val carouselTitles = (featured.take(5) + mobileHits.take(4)).map { it.title }
+            (carouselTitles + nextTopTitles).distinct()
+        }
+    }
+    PrefetchCoverArtwork(titles = upcomingTitles)
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 840.dp),

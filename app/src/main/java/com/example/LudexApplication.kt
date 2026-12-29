@@ -6,20 +6,30 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
- * Configures a global Coil ImageLoader with generous memory + disk caching
- * and RGB_565 decoding for silky-smooth 60fps scrolling across game cards.
+ * Configures a global Coil ImageLoader with aggressive memory + disk caching,
+ * fast 3-second network timeouts so broken URLs fall back immediately, and RGB_565
+ * decoding for smooth 60fps scrolling across game cards.
  * Note: Firebase App Check remains strictly in MainActivity.onCreate().
  */
 class LudexApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        }
         val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .callTimeout(5, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+            .dispatcher(dispatcher)
             .build()
 
         return ImageLoader.Builder(this)
@@ -41,7 +51,7 @@ class LudexApplication : Application(), ImageLoaderFactory {
             .networkCachePolicy(CachePolicy.ENABLED)
             .respectCacheHeaders(false)
             .allowRgb565(true)
-            .crossfade(220)
+            .crossfade(150)
             .build()
     }
 }

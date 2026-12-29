@@ -12,8 +12,72 @@ import kotlin.math.abs
 
 private const val TAG = "GameArtworkService"
 private const val USER_AGENT = "LudexGameEncyclopedia/1.0 (Android; contact@ludex.app)"
-private const val CONNECT_TIMEOUT_MS = 8_000
-private const val READ_TIMEOUT_MS = 10_000
+private const val CONNECT_TIMEOUT_MS = 4_000
+private const val READ_TIMEOUT_MS = 6_000
+
+private val WIKIMEDIA_THUMB_SIZE_REGEX = Regex("""/(\d{2,4})px-""")
+private val PLAY_SIZE_SUFFIX_REGEX = Regex("""=(?:w\d+(?:-h\d+)?|s\d+)(?:-[a-zA-Z0-9]+)*$""")
+private val ITUNES_SIZE_REGEX = Regex("""\d+x\d+bb""")
+
+/**
+ * Rewrites high-resolution CDN URLs (Wikimedia, Google Play, iTunes) into lightweight
+ * ~400px thumbnails for feed cards, carousels, and search lists.
+ */
+fun toThumbnailUrl(rawUrl: String): String {
+    val clean = rawUrl.trim()
+    if (clean.isEmpty()) return clean
+    return when {
+        "upload.wikimedia.org" in clean ->
+            if (WIKIMEDIA_THUMB_SIZE_REGEX.containsMatchIn(clean)) {
+                clean.replace(WIKIMEDIA_THUMB_SIZE_REGEX, "/400px-")
+            } else {
+                clean
+            }
+
+        "play-lh.googleusercontent.com" in clean ->
+            when {
+                "=w" in clean -> clean.replace(PLAY_SIZE_SUFFIX_REGEX, "=w400")
+                "=s" in clean -> clean.replace(PLAY_SIZE_SUFFIX_REGEX, "=s400")
+                "=" !in clean -> "$clean=w400"
+                else -> clean
+            }
+
+        "mzstatic.com" in clean ->
+            clean.replace(ITUNES_SIZE_REGEX, "400x400bb")
+
+        else -> clean
+    }
+}
+
+/**
+ * Upgrades thumbnail CDN URLs to crisp full-resolution artwork exclusively for the
+ * Game Details hero banner.
+ */
+fun toHeroUrl(rawUrl: String): String {
+    val clean = rawUrl.trim()
+    if (clean.isEmpty()) return clean
+    return when {
+        "upload.wikimedia.org" in clean ->
+            if (WIKIMEDIA_THUMB_SIZE_REGEX.containsMatchIn(clean)) {
+                clean.replace(WIKIMEDIA_THUMB_SIZE_REGEX, "/960px-")
+            } else {
+                clean
+            }
+
+        "play-lh.googleusercontent.com" in clean ->
+            when {
+                "=w" in clean -> clean.replace(PLAY_SIZE_SUFFIX_REGEX, "=w1024")
+                "=s" in clean -> clean.replace(PLAY_SIZE_SUFFIX_REGEX, "=s1024")
+                "=" !in clean -> "$clean=w1024"
+                else -> clean
+            }
+
+        "mzstatic.com" in clean ->
+            clean.replace(ITUNES_SIZE_REGEX, "1024x1024bb")
+
+        else -> clean
+    }
+}
 
 data class ResolvedArtwork(
     val imageUrl: String,
@@ -123,7 +187,31 @@ class GameArtworkService {
             if (!isFallbackPass && hasStrongOfficialArt()) break
         }
 
-        // 8. Final relaxed Wikipedia exact-title fallback so obscure/older games never stay blank
+        // 8. When searching for a specific season/edition (e.g. "eFootball 2024", "eFootball 2025",
+        //    "eFootball 2026") and no unique season-specific image was found yet, try the base
+        //    franchise title while strictly excluding already-claimed URLs and boosting images
+        //    whose filename mentions this entry's exact season year.
+        if (results.isEmpty()) {
+            val baseFranchiseTitle = stripTrailingSeasonYear(canonicalTitle)
+            if (baseFranchiseTitle != null && !baseFranchiseTitle.equals(canonicalTitle, ignoreCase = true)) {
+                val targetYear = extractEditionNumber(normalizeForMatch(canonicalTitle))
+                if (targetYear != null) {
+                    addAll(tryFetchWikipediaArticleLandscapeArt(baseFranchiseTitle, preferredYear = targetYear))
+                }
+                addAll(tryFetchAllFromWikipediaExactTitle(baseFranchiseTitle, relaxed = true))
+                if (isFallbackPass || results.isEmpty()) {
+                    addAll(tryFetchAllFromSteam(baseFranchiseTitle, includeAppDetails = true))
+                }
+                if (results.isEmpty()) {
+                    addAll(tryFetchAllFromGooglePlay(baseFranchiseTitle))
+                }
+                if (results.isEmpty()) {
+                    addAll(tryFetchAllFromItunesAppStore(baseFranchiseTitle))
+                }
+            }
+        }
+
+        // 9. Final relaxed Wikipedia exact-title fallback so obscure/older games never stay blank
         if (results.isEmpty()) {
             for (candidateTitle in lookupTitles) {
                 addAll(tryFetchAllFromWikipediaExactTitle(candidateTitle, relaxed = true))
@@ -281,7 +369,7 @@ class GameArtworkService {
                             source = "steam_screenshot_full",
                             width = 1920,
                             height = 1080,
-                            priority = 91
+                            priority = 72
                         )
                     )
                 }
@@ -519,7 +607,7 @@ class GameArtworkService {
                 val prop = if (relaxed) "pageimages" else "pageimages|description"
                 val url = "https://en.wikipedia.org/w/api.php" +
                     "?action=query&titles=$encoded" +
-                    "&prop=$prop&piprop=thumbnail|original|name&pithumbsize=800" +
+                    "&prop=$prop&piprop=thumbnail|original|name&pithumbsize=400" +
                     "&redirects=1&format=json&origin=*"
                 val body = httpGet(url) ?: continue
                 val pagesObj = JSONObject(body)
@@ -594,9 +682,14 @@ class GameArtworkService {
      * game's English Wikipedia article. This gives console exclusives like Forza Horizon (2012)
      * crisp widescreen artwork instead of a cropped portrait Xbox 360 box header.
      */
-    private fun tryFetchWikipediaArticleLandscapeArt(title: String): List<RankedArtwork> {
+    private fun tryFetchWikipediaArticleLandscapeArt(
+        title: String,
+        preferredYear: String? = null
+    ): List<RankedArtwork> {
         val candidates = listOf("$title (video game)", title)
         val normalizedQuery = normalizeForMatch(title)
+        val effectivePreferredYear = preferredYear ?: extractEditionNumber(normalizedQuery)
+            ?.takeIf { it.length == 4 }
         val queryTokens = normalizedQuery.split(" ").filter { it.length > 2 || it.all(Char::isDigit) }
         val ranked = mutableListOf<Pair<Int, RankedArtwork>>()
 
@@ -606,7 +699,7 @@ class GameArtworkService {
                 val url = "https://en.wikipedia.org/w/api.php" +
                     "?action=query&titles=$encoded" +
                     "&generator=images&gimlimit=30" +
-                    "&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=800" +
+                    "&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=480" +
                     "&redirects=1&format=json&origin=*"
                 val body = httpGet(url) ?: continue
                 val pagesObj = JSONObject(body)
@@ -666,6 +759,16 @@ class GameArtworkService {
                     if ("cover" in fileTitle || "box" in fileTitle) {
                         score -= 8
                     }
+                    if (effectivePreferredYear != null) {
+                        val yearsInFile = YEAR_TOKEN_REGEX.findAll(fileTitle)
+                            .map { it.value }
+                            .toSet()
+                        if (effectivePreferredYear in yearsInFile) {
+                            score += 55
+                        } else if (yearsInFile.isNotEmpty()) {
+                            score -= 45
+                        }
+                    }
                     if (matchedTokens == 0 && !isKeyArt && LANDSCAPE_ART_KEYWORDS.none { it in fileTitle }) {
                         continue
                     }
@@ -709,7 +812,7 @@ class GameArtworkService {
                 val url = "https://en.wikipedia.org/w/api.php" +
                     "?action=query&generator=search&gsrsearch=$searchQuery" +
                     "&gsrnamespace=0&gsrlimit=6" +
-                    "&prop=pageimages|description&piprop=thumbnail|original|name&pithumbsize=800" +
+                    "&prop=pageimages|description&piprop=thumbnail|original|name&pithumbsize=400" +
                     "&format=json&origin=*"
                 val body = httpGet(url) ?: continue
                 val pagesObj = JSONObject(body)
@@ -973,8 +1076,32 @@ class GameArtworkService {
             .joinToString(" ") { token -> ROMAN_TO_ARABIC[token] ?: token }
     }
 
+    private fun stripTrailingSeasonYear(title: String): String? {
+        val stripped = title.trim()
+            .replace(Regex("\\s+(199\\d|20[0-3]\\d)$"), "")
+            .trim()
+        return stripped.takeIf { it.isNotEmpty() && !it.equals(title.trim(), ignoreCase = true) }
+    }
+
     private fun extractEditionNumber(normalized: String): String? {
         val tokens = normalized.split(" ")
+        // 1. Explicit 4-digit year (e.g., eFootball 2026 -> 2026, PES 2021 -> 2021, FIFA 23 -> 2023)
+        tokens.lastOrNull { it.length == 4 && it.all(Char::isDigit) && it.toIntOrNull() in 1990..2035 }
+            ?.let { return it }
+        // 2. 2K sports season token (e.g., nba 2k26 -> 2026, wwe 2k25 -> 2025)
+        tokens.firstNotNullOfOrNull { token ->
+            Regex("^2k(\\d{2})$").find(token)?.groupValues?.get(1)?.toIntOrNull()
+                ?.takeIf { it in 15..35 }
+                ?.let { (2000 + it).toString() }
+        }?.let { return it }
+        // 3. Modern 2-digit sports edition numbers (e.g., ea sports fc 26 -> 2026, f1 25 -> 2025)
+        val isSportsEdition = SPORTS_SHORT_YEAR_KEYS.any { it in normalized }
+        if (isSportsEdition) {
+            tokens.lastOrNull { it.all(Char::isDigit) && it.toIntOrNull() in 15..35 }
+                ?.toIntOrNull()
+                ?.let { return (2000 + it).toString() }
+        }
+        // 4. Standard sequel numbers (e.g., GTA 6 -> 6, Forza Horizon 5 -> 5)
         return tokens.lastOrNull { token -> token.all { it.isDigit() } && token.toIntOrNull() in 1..20 }
     }
 
@@ -982,16 +1109,18 @@ class GameArtworkService {
         if (query.isEmpty() || candidate.isEmpty()) return 0
         if (query == candidate) return 100
 
-        // Reject mismatched sequel numbers (e.g. GTA 6 != GTA 5, Forza Horizon != Forza Horizon 4/5)
+        // Reject mismatched sequel or season numbers (e.g. GTA 6 != GTA 5, eFootball 2026 != 2024, FC 26 != FC 25)
         val qNum = extractEditionNumber(query)
         val cNum = extractEditionNumber(candidate)
         if (qNum != null && cNum != null && qNum != cNum) {
             return 0
         }
-        if (qNum != null && cNum == null && query.removeSuffix(" $qNum") == candidate) {
+        val qBase = if (qNum != null) query.removeSuffix(" $qNum").removeSuffix(" ${qNum.takeLast(2)}").trim() else query
+        val cBase = if (cNum != null) candidate.removeSuffix(" $cNum").removeSuffix(" ${cNum.takeLast(2)}").trim() else candidate
+        if (qNum != null && cNum == null && qBase == candidate) {
             return 0
         }
-        if (qNum == null && cNum != null && candidate.removeSuffix(" $cNum") == query) {
+        if (qNum == null && cNum != null && cBase == query) {
             return 0
         }
 
@@ -1094,6 +1223,22 @@ class GameArtworkService {
 
         private const val BROWSER_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+        private val YEAR_TOKEN_REGEX = Regex("""\b(199\d|20[0-3]\d)\b""")
+        private val SPORTS_SHORT_YEAR_KEYS = listOf(
+            "ea sports fc",
+            "fc ",
+            "fifa",
+            "pes",
+            "efootball",
+            "f1",
+            "madden",
+            "nhl",
+            "mlb the show",
+            "motogp",
+            "wrc",
+            "pga tour"
+        )
 
         private val PLAY_PACKAGE_REGEX = Regex("""href="/store/apps/details\?id=([a-zA-Z0-9._]+)""")
         private val PLAY_OG_TITLE_REGEX = Regex("""<meta\s+property="og:title"\s+content="([^"]+)"""")
