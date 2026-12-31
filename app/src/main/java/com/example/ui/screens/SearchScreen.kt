@@ -830,14 +830,14 @@ fun ShowMoreGamesFooter(
             )
         }
         Surface(
+            onClick = onClick,
+            enabled = !isLoading,
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, ext.hairlineBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(enabled = !isLoading, onClick = onClick)
                 .testTag(testTag)
         ) {
             Row(

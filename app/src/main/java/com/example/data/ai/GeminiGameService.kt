@@ -105,7 +105,7 @@ class GeminiGameService {
     private val searchSchema = Schema.obj(
         properties = mapOf(
             "games" to Schema.array(
-                description = "Up to 10 matching real video games",
+                description = "Up to 10 distinct matching real video games (return exactly 10 when loading a batch or more games)",
                 items = Schema.obj(
                     properties = mapOf(
                         "title" to Schema.string(description = "Exact official game title"),
@@ -195,9 +195,11 @@ class GeminiGameService {
 
     private val priceEstimateSchema = Schema.obj(
         properties = mapOf(
-            "steamEstimate" to Schema.string(description = "Typical US Steam price range or MSRP, e.g. '$59.99 (often ~$35 on sale)', 'Free to Play', or 'N/A (Console Exclusive)'"),
-            "playStationEstimate" to Schema.string(description = "Typical US PlayStation Store price range or MSRP, or 'N/A' if not on PlayStation"),
-            "xboxEstimate" to Schema.string(description = "Typical US Xbox Store price range or MSRP / 'Game Pass' note, or 'N/A' if not on Xbox"),
+            "steamEstimate" to Schema.string(description = "Typical US Steam price range or MSRP, e.g. '$59.99 (often ~$35 on sale)', 'Free to Play', or 'N/A (Not on Steam)'"),
+            "epicEstimate" to Schema.string(description = "Typical US Epic Games Store price range or MSRP, e.g. '$59.99', 'Free to Play', or 'N/A' if not available on Epic Games Store / PC"),
+            "playStationEstimate" to Schema.string(description = "Typical US PlayStation Store price range or MSRP, 'Free to Play', or 'N/A' if not on PlayStation"),
+            "xboxEstimate" to Schema.string(description = "Typical US Xbox Store price range or MSRP / 'Game Pass' note, 'Free to Play', or 'N/A' if not on Xbox"),
+            "nintendoEstimate" to Schema.string(description = "Typical US Nintendo eShop price range or MSRP, 'Free to Play', or 'N/A' if not on Nintendo Switch"),
             "dealAdvice" to Schema.string(description = "1 crisp sentence on typical sale timing or best platform value")
         )
     )
@@ -280,7 +282,7 @@ class GeminiGameService {
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = searchSchema
-                maxOutputTokens = 4096
+                maxOutputTokens = 6144
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
@@ -548,9 +550,9 @@ class GeminiGameService {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinctBy { normalizeGameId(it) }
-            .take(24)
+            .take(25)
         val excludeClause = if (compactExcludes.isNotEmpty()) {
-            " Skip: ${compactExcludes.joinToString("; ")}."
+            " Skip ALL already-loaded titles: ${compactExcludes.joinToString("; ")}."
         } else {
             ""
         }
@@ -561,16 +563,16 @@ class GeminiGameService {
 
         val primaryPrompt = when {
             isDiscover ->
-                "List 8 notable, acclaimed video games (batch $page).$platformClause$excludeClause " +
-                    "Keep shortSummary under 12 words. Accurate dates, studios, platforms, ratings."
+                "List EXACTLY 10 distinct, notable, acclaimed video games (batch $page).$platformClause$excludeClause " +
+                    "Do NOT repeat any skipped title. Keep shortSummary under 12 words. Accurate dates, studios, platforms, ratings."
 
             isGenre && genre.equals("Mobile", ignoreCase = true) ->
-                "List 8 acclaimed iOS/Android mobile games (batch $page).$excludeClause " +
-                    "Keep shortSummary under 12 words."
+                "List EXACTLY 10 distinct, acclaimed iOS/Android mobile games (batch $page).$excludeClause " +
+                    "Do NOT repeat any skipped title. Keep shortSummary under 12 words."
 
             isGenre ->
-                "List 8 acclaimed \"$genre\" video games (batch $page).$platformClause$excludeClause " +
-                    "Keep shortSummary under 12 words."
+                "List EXACTLY 10 distinct, acclaimed \"$genre\" video games (batch $page).$platformClause$excludeClause " +
+                    "Do NOT repeat any skipped title. Keep shortSummary under 12 words."
 
             page == 1 ->
                 "Find up to 10 real video games for query \"$query\".$platformClause " +
@@ -586,15 +588,15 @@ class GeminiGameService {
                     "Keep shortSummary under 12 words."
 
             else ->
-                "List up to 8 MORE real games matching \"$query\" (batch $page).$platformClause$excludeClause " +
+                "List EXACTLY 10 MORE distinct real games matching \"$query\" (batch $page).$platformClause$excludeClause " +
                     "Continue with remaining franchise entries, older seasons, or closely related titles. " +
-                    "Keep shortSummary under 12 words."
+                    "Do NOT repeat any skipped title. Keep shortSummary under 12 words."
         }
 
         val retryPrompt = when {
-            isDiscover -> "List 6 acclaimed video games not in [${compactExcludes.take(16).joinToString(", ")}].$platformClause Very brief 8-word summaries."
-            isGenre -> "List 6 \"$genre\" games not in [${compactExcludes.take(16).joinToString(", ")}].$platformClause Very brief 8-word summaries."
-            else -> "List up to 6 real games matching \"$query\" (latest 2025/2026 active seasons FIRST; e.g. PES -> eFootball 2026/2025, FIFA -> EA Sports FC 26/25).$excludeClause Very brief 8-word summaries."
+            isDiscover -> "List EXACTLY 10 distinct acclaimed video games not in [${compactExcludes.take(40).joinToString(", ")}].$platformClause Very brief 8-word summaries."
+            isGenre -> "List EXACTLY 10 distinct \"$genre\" games not in [${compactExcludes.take(40).joinToString(", ")}].$platformClause Very brief 8-word summaries."
+            else -> "List up to 10 MORE distinct real games matching \"$query\" (latest 2025/2026 active seasons FIRST; e.g. PES -> eFootball 2026/2025, FIFA -> EA Sports FC 26/25).$excludeClause Very brief 8-word summaries."
         }
 
         val parsed = try {
@@ -997,14 +999,16 @@ class GeminiGameService {
 
     data class EstimatedStorePrices(
         val steamEstimate: String,
+        val epicEstimate: String,
         val playStationEstimate: String,
         val xboxEstimate: String,
+        val nintendoEstimate: String,
         val dealAdvice: String
     )
 
     suspend fun estimateStorePrices(gameTitle: String): EstimatedStorePrices {
-        val prompt = "Provide approximate typical US digital store pricing (MSRP and common sale note) for \"$gameTitle\" " +
-            "on Steam, PlayStation Store, and Xbox Store, plus 1 crisp tip on when/where it typically goes on sale."
+        val prompt = "Provide approximate typical US digital store pricing (MSRP, 'Free to Play', or common sale note; use 'N/A' if unavailable on that store) for \"$gameTitle\" " +
+            "on Steam, Epic Games Store, PlayStation Store, Xbox Store, and Nintendo eShop, plus 1 crisp tip on when/where it typically goes on sale."
         return try {
             val rawJson = withTimeout(18_000L) {
                 val buffer = StringBuilder()
@@ -1017,20 +1021,22 @@ class GeminiGameService {
                 buffer.toString()
             }
             if (rawJson.isBlank()) {
-                return EstimatedStorePrices("", "", "", "Compare live storefront pages for current discounts.")
+                return EstimatedStorePrices("", "", "", "", "", "Compare live storefront pages for current discounts.")
             }
             val json = JSONObject(rawJson)
             EstimatedStorePrices(
                 steamEstimate = json.optString("steamEstimate", "").trim(),
+                epicEstimate = json.optString("epicEstimate", "").trim(),
                 playStationEstimate = json.optString("playStationEstimate", "").trim(),
                 xboxEstimate = json.optString("xboxEstimate", "").trim(),
+                nintendoEstimate = json.optString("nintendoEstimate", "").trim(),
                 dealAdvice = json.optString("dealAdvice", "").trim()
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Store price estimate failed for '$gameTitle': ${e.message}")
-            EstimatedStorePrices("", "", "", "Tap each store below to check live pricing and active sales.")
+            EstimatedStorePrices("", "", "", "", "", "Tap each store below to check live pricing and active sales.")
         }
     }
 

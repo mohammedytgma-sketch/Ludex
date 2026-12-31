@@ -111,10 +111,8 @@ fun DiscoverScreen(
         val base = when (platformFilter) {
             PlatformFilter.MOBILE -> CuratedCatalog.mobileGames
             PlatformFilter.ALL, PlatformFilter.PC_CONSOLE -> CuratedCatalog.featuredGames
-        }
-        (base + extraGames)
-            .distinctBy { normalizeGameId(it.title) }
-            .applyGenreAndSort("All", SearchSortOption.MOST_POPULAR)
+        }.applyGenreAndSort("All", SearchSortOption.MOST_POPULAR)
+        (base + extraGames).distinctBy { normalizeGameId(it.title) }
     }
 
     val listState = rememberLazyListState()

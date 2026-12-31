@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -51,9 +52,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -84,6 +90,7 @@ import coil.size.Precision
 import com.example.data.remote.toHeroUrl
 import com.example.data.remote.toThumbnailUrl
 import com.example.model.normalizeGameId
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.model.GameReview
 import com.example.model.GameSentiment
@@ -177,26 +184,35 @@ fun PrefetchCoverArtwork(titles: List<String>) {
     val distinctTitles = remember(titles) {
         titles.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
+    val requestedTitles = remember { mutableSetOf<String>() }
+    val enqueuedThumbUrls = remember { mutableSetOf<String>() }
+
     LaunchedEffect(distinctTitles, artworkUrls) {
+        // Yield past initial WindowManager SurfaceSyncGroup frame before prefetching.
+        delay(250)
         val loader = context.imageLoader
         distinctTitles.forEach { title ->
             val gameId = normalizeGameId(title)
             val rawUrl = artworkUrls[gameId]
             if (rawUrl.isNullOrBlank()) {
-                requestArtwork(title)
+                if (requestedTitles.add(gameId)) {
+                    requestArtwork(title)
+                }
             } else {
                 val thumbUrl = toThumbnailUrl(rawUrl)
-                val req = ImageRequest.Builder(context)
-                    .data(thumbUrl)
-                    .addHeader("User-Agent", LUDEX_IMAGE_USER_AGENT)
-                    .memoryCacheKey("thumb400_$thumbUrl")
-                    .diskCacheKey(thumbUrl)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .size(400, 300)
-                    .precision(Precision.INEXACT)
-                    .build()
-                loader.enqueue(req)
+                if (enqueuedThumbUrls.add(thumbUrl)) {
+                    val req = ImageRequest.Builder(context)
+                        .data(thumbUrl)
+                        .addHeader("User-Agent", LUDEX_IMAGE_USER_AGENT)
+                        .memoryCacheKey("thumb400_$thumbUrl")
+                        .diskCacheKey(thumbUrl)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .size(400, 300)
+                        .precision(Precision.INEXACT)
+                        .build()
+                    loader.enqueue(req)
+                }
             }
         }
     }
@@ -222,7 +238,7 @@ fun GameCoverArtwork(
         requestArtwork(title)
     }
 
-    val baseColor = if (ext.isDark) Color(0xFF0C0F14) else Color(0xFF171A20)
+    val baseColor = if (ext.isDark) Color(0xFF0C0F14).copy(alpha = 0.92f) else Color(0xFF171A20).copy(alpha = 0.92f)
     val thumbUrl = remember(rawImageUrl) { rawImageUrl?.let(::toThumbnailUrl) }
     val requestUrl = remember(rawImageUrl, highRes) {
         rawImageUrl?.let { if (highRes) toHeroUrl(it) else toThumbnailUrl(it) }
@@ -256,13 +272,50 @@ fun GameCoverArtwork(
             var imageState by remember(requestUrl) {
                 mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
             }
+            var isConfirmedLandscape by remember(requestUrl) { mutableStateOf(false) }
+
+            if (!isConfirmedLandscape) {
+                AsyncImage(
+                    model = imageRequest,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scale(1.12f)
+                        .alpha(0.22f)
+                        .then(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.blur(16.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
+            }
 
             AsyncImage(
                 model = imageRequest,
                 contentDescription = title,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
-                onState = { imageState = it },
+                contentScale = if (isConfirmedLandscape) ContentScale.Crop else ContentScale.Fit,
+                alignment = if (isConfirmedLandscape) Alignment.TopCenter else Alignment.Center,
+                onState = { state ->
+                    imageState = state
+                    if (state is AsyncImagePainter.State.Success) {
+                        val size = state.painter.intrinsicSize
+                        val w = if (size.isSpecified && size.width > 0f) {
+                            size.width
+                        } else {
+                            state.result.drawable.intrinsicWidth.toFloat()
+                        }
+                        val h = if (size.isSpecified && size.height > 0f) {
+                            size.height
+                        } else {
+                            state.result.drawable.intrinsicHeight.toFloat()
+                        }
+                        isConfirmedLandscape = w > 0f && h > 0f && w > h * 1.15f
+                    }
+                },
                 modifier = Modifier.fillMaxSize()
             )
             when (imageState) {

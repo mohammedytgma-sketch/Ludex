@@ -19,21 +19,23 @@ import java.util.concurrent.TimeUnit
  */
 class LudexApplication : Application(), ImageLoaderFactory {
 
-    override fun newImageLoader(): ImageLoader {
+    private val okHttpClient: OkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val dispatcher = Dispatcher().apply {
             maxRequests = 32
             maxRequestsPerHost = 12
         }
-        val okHttpClient = OkHttpClient.Builder()
+        OkHttpClient.Builder()
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(3, TimeUnit.SECONDS)
             .callTimeout(5, TimeUnit.SECONDS)
             .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
             .dispatcher(dispatcher)
             .build()
+    }
 
+    override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
-            .okHttpClient(okHttpClient)
+            .callFactory { request -> okHttpClient.newCall(request) }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.25)

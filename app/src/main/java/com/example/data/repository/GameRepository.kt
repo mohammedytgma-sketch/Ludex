@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.map
 import java.util.Collections
 
 private const val ARTWORK_MISS_TTL_MS = 2L * 60L * 1000L
-const val CACHE_VERSION = 2
+const val CACHE_VERSION = 5
 private const val ARTWORK_SOURCE_VERSION = "cv${CACHE_VERSION}_"
 private const val SEARCH_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
 
@@ -68,8 +68,16 @@ class GameRepository(
         }.toMap()
     }
 
-    suspend fun purgeOutdatedArtworkCache() {
-        dao.deleteOutdatedArtwork(ARTWORK_SOURCE_VERSION)
+    suspend fun purgeOutdatedArtworkCache(forceClearAll: Boolean = false) {
+        if (forceClearAll) {
+            dao.deleteAllArtwork()
+            dao.deleteAllSearchCache()
+            searchMemoryCache.evictAll()
+            autocompleteCache.evictAll()
+            dossierMemoryCache.evictAll()
+        } else {
+            dao.deleteOutdatedArtwork(ARTWORK_SOURCE_VERSION)
+        }
         fallbackArtworkCache.evictAll()
         synchronized(failedArtworkUrls) {
             failedArtworkUrls.clear()
@@ -344,17 +352,26 @@ class GameRepository(
         vibe: String
     ): List<GameRecommendation> = aiService.fetchRecommendations(favoriteTitles, vibe)
 
-    suspend fun fetchGameDeals(gameTitle: String): GameDealsInfo = coroutineScope {
+    suspend fun fetchGameDeals(
+        gameTitle: String,
+        platforms: List<String> = emptyList()
+    ): GameDealsInfo = coroutineScope {
         val steamDeferred = async { dealsService.fetchLiveSteamDeal(gameTitle) }
+        val epicDeferred = async { dealsService.fetchLiveEpicDeal(gameTitle) }
         val estimatesDeferred = async { aiService.estimateStorePrices(gameTitle) }
         val steamDeal = steamDeferred.await()
+        val epicDeal = epicDeferred.await()
         val estimates = estimatesDeferred.await()
         val deals = dealsService.buildStoreLinks(
             title = gameTitle,
             steamDeal = steamDeal,
+            epicDeal = epicDeal,
             estimatedSteamPrice = estimates.steamEstimate,
+            estimatedEpicPrice = estimates.epicEstimate,
             estimatedPsPrice = estimates.playStationEstimate,
-            estimatedXboxPrice = estimates.xboxEstimate
+            estimatedXboxPrice = estimates.xboxEstimate,
+            estimatedNintendoPrice = estimates.nintendoEstimate,
+            platforms = platforms
         )
         GameDealsInfo(
             deals = deals,

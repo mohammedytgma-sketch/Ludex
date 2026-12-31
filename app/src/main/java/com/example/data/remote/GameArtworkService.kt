@@ -99,6 +99,8 @@ data class ResolvedArtwork(
  */
 class GameArtworkService {
 
+    private val verifiedVideoGamePageTitles = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     suspend fun fetchCoverArt(title: String): ResolvedArtwork? =
         fetchCoverArtCandidates(title).firstOrNull()
 
@@ -116,10 +118,8 @@ class GameArtworkService {
             get() = aspectRatio?.let { it >= 1.2f }
                 ?: (
                     source.startsWith("steam") ||
-                        source == "googleplay_banner" ||
-                        source == "wikimedia_article_landscape" ||
-                        source == "wikimedia_article_keyart" ||
-                        source == "itunes_ipad_banner"
+                        source == "wikimedia_article_cover" ||
+                        source == "wikimedia_article_keyart"
                     )
     }
 
@@ -153,7 +153,7 @@ class GameArtworkService {
         }
 
         fun hasHighPriorityKeyArt(): Boolean = results.values.any { it.priority >= 94 }
-        fun hasStrongOfficialArt(): Boolean = results.values.any { it.priority >= 82 }
+        fun hasStrongOfficialArt(): Boolean = results.values.any { it.priority >= 88 }
 
         for (candidateTitle in lookupTitles) {
             // 1. Steam Store API (official high-res capsule_616x353 & header key art)
@@ -346,35 +346,8 @@ class GameArtworkService {
                     )
                 }
 
-            val screenshots = data.optJSONArray("screenshots")
-            if (screenshots != null && screenshots.length() > 0) {
-                val first = screenshots.optJSONObject(0)
-                val thumb = first?.optString("path_thumbnail", "")?.trim()
-                val full = first?.optString("path_full", "")?.trim()
-                if (!thumb.isNullOrBlank() && thumb.startsWith("https://")) {
-                    out.add(
-                        RankedArtwork(
-                            imageUrl = thumb,
-                            source = "steam_screenshot",
-                            width = 600,
-                            height = 338,
-                            priority = 92
-                        )
-                    )
-                }
-                if (!full.isNullOrBlank() && full.startsWith("https://")) {
-                    out.add(
-                        RankedArtwork(
-                            imageUrl = full,
-                            source = "steam_screenshot_full",
-                            width = 1920,
-                            height = 1080,
-                            priority = 72
-                        )
-                    )
-                }
-            }
-            out
+            // Strictly use official Steam retail header art only (never in-game screenshots)
+            return out
         } catch (e: Exception) {
             Log.w(TAG, "Steam appdetails fallback failed for appId=$appId: ${e.message}")
             emptyList()
@@ -438,32 +411,10 @@ class GameArtworkService {
                     if (s >= 94) s - 2 else 0
                 } else 0
                 val bestScore = maxOf(fullScore, dashScore, colonScore)
-                if (bestScore < 82) continue
+                if (bestScore < 88) continue
 
-                // Prefer official Play Store landscape feature graphic / trailer banner (w > h)
-                val wideBannerCandidates = LinkedHashSet<String>()
-                for (match in PLAY_WIDE_BANNER_REGEX.findAll(html)) {
-                    val base = match.groupValues[1]
-                    val w = match.groupValues[2].toIntOrNull() ?: continue
-                    val h = match.groupValues[3].toIntOrNull() ?: continue
-                    val aspect = if (h > 0) w.toFloat() / h.toFloat() else 0f
-                    if (w >= 480 && aspect in 1.45f..2.25f) {
-                        wideBannerCandidates.add("https://play-lh.googleusercontent.com/$base=w1024")
-                    }
-                }
-                wideBannerCandidates.take(2).forEachIndexed { idx, bannerUrl ->
-                    out.add(
-                        RankedArtwork(
-                            imageUrl = bannerUrl,
-                            source = "googleplay_banner",
-                            width = 1024,
-                            height = 500,
-                            priority = if (idx == 0) 94 else 88
-                        )
-                    )
-                }
-
-                // Official Play Store og:image high-res key art / icon (much cleaner than text logos)
+                // Strictly use Google Play's official og:image high-res store key art / cover
+                // (never scrape wide carousel URLs which contain random in-game gameplay screenshots).
                 val ogImage = PLAY_OG_IMAGE_REGEX.find(html)?.groupValues?.get(1)
                     ?.let(::decodeHtmlEntities)
                     ?.trim()
@@ -476,7 +427,7 @@ class GameArtworkService {
                             source = "googleplay_keyart",
                             width = 1024,
                             height = 1024,
-                            priority = 81
+                            priority = 82
                         )
                     )
                 }
@@ -500,8 +451,6 @@ class GameArtworkService {
             val queryHasColon = ':' in title
 
             var bestArtUrl: String? = null
-            var bestIpadBannerUrl: String? = null
-            var bestPhoneScreenshotUrl: String? = null
             var bestScore = -1
 
             for (i in 0 until minOf(results.length(), 8)) {
@@ -537,26 +486,13 @@ class GameArtworkService {
                 if (!rawArt.startsWith("https://")) continue
                 val highResArt = rawArt.replace(Regex("\\d+x\\d+bb"), "1024x1024bb")
 
-                val ipadShots = app.optJSONArray("ipadScreenshotUrls")
-                val firstIpadShot = if (ipadShots != null && ipadShots.length() > 0) {
-                    ipadShots.optString(0, "").trim().takeIf { it.startsWith("https://") }
-                } else null
-
-                val phoneShots = app.optJSONArray("screenshotUrls")
-                val firstPhoneShot = if (phoneShots != null && phoneShots.length() > 0) {
-                    phoneShots.optString(0, "").trim().takeIf { it.startsWith("https://") }
-                } else null
-
                 if (score > bestScore) {
                     bestScore = score
                     bestArtUrl = highResArt
-                    bestIpadBannerUrl = firstIpadShot
-                    bestPhoneScreenshotUrl = firstPhoneShot
                 }
             }
 
-            // Rank crisp official key art (1024x1024) ABOVE raw mobile screenshots so games like
-            // Garena Free Fire never display a random cluttered gameplay screenshot by default.
+            // Strictly return official store key art (1024x1024), never in-game screenshots.
             buildList {
                 bestArtUrl?.let {
                     add(
@@ -565,25 +501,7 @@ class GameArtworkService {
                             source = "itunes_keyart",
                             width = 1024,
                             height = 1024,
-                            priority = 82
-                        )
-                    )
-                }
-                bestIpadBannerUrl?.let {
-                    add(
-                        RankedArtwork(
-                            imageUrl = it,
-                            source = "itunes_ipad_banner",
-                            priority = 62
-                        )
-                    )
-                }
-                bestPhoneScreenshotUrl?.let {
-                    add(
-                        RankedArtwork(
-                            imageUrl = it,
-                            source = "itunes_screenshot",
-                            priority = 30
+                            priority = 81
                         )
                     )
                 }
@@ -598,16 +516,16 @@ class GameArtworkService {
         title: String,
         relaxed: Boolean
     ): List<RankedArtwork> {
-        val candidates = listOf(title, "$title (video game)")
+        val candidates = listOf("$title (video game)", title)
         val normalizedQuery = normalizeForMatch(title)
         val out = mutableListOf<RankedArtwork>()
         for (candidate in candidates) {
             try {
                 val encoded = URLEncoder.encode(candidate, "UTF-8")
-                val prop = if (relaxed) "pageimages" else "pageimages|description"
                 val url = "https://en.wikipedia.org/w/api.php" +
                     "?action=query&titles=$encoded" +
-                    "&prop=$prop&piprop=thumbnail|original|name&pithumbsize=400" +
+                    "&prop=pageimages|description|extracts&exintro=1&explaintext=1&exchars=240&exlimit=max" +
+                    "&piprop=thumbnail|original|name&pithumbsize=400" +
                     "&redirects=1&format=json&origin=*"
                 val body = httpGet(url) ?: continue
                 val pagesObj = JSONObject(body)
@@ -625,16 +543,15 @@ class GameArtworkService {
 
                     val description = page.optString("description", "").lowercase()
                     if ("disambiguation" in description) continue
+                    val extract = page.optString("extract", "").lowercase()
 
                     val cleanPageTitle = pageTitle.replace(Regex("\\s*\\([^)]*\\)\\s*"), " ").trim()
                     val matchScore = titleMatchScore(normalizedQuery, normalizeForMatch(cleanPageTitle))
                     if (matchScore < 85) continue
 
-                    if (!relaxed && description.isNotBlank()) {
-                        val isVideoGamePage = pageTitle.contains("(video game)", ignoreCase = true) ||
-                            GAME_DESCRIPTION_KEYWORDS.any { it in description }
-                        if (!isVideoGamePage) continue
-                    }
+                    // Strictly verify this Wikipedia article is actually a video game page (even in relaxed mode)
+                    if (!isConfirmedVideoGamePage(pageTitle, description, extract)) continue
+                    verifiedVideoGamePageTitles[normalizedQuery] = pageTitle
 
                     val pageImageName = page.optString("pageimage", "")
                     if (isLogoOrWordmarkName(pageImageName)) continue
@@ -650,7 +567,13 @@ class GameArtworkService {
                                 source = if (relaxed) "wikimedia_relaxed" else "wikimedia_exact",
                                 width = tw,
                                 height = th,
-                                priority = aspectPriority(tw, th, landscape = 86, square = 62, portrait = 36)
+                                priority = aspectPriority(
+                                    tw,
+                                    th,
+                                    landscape = if (relaxed) 74 else 92,
+                                    square = if (relaxed) 62 else 80,
+                                    portrait = if (relaxed) 50 else 68
+                                )
                             )
                         )
                     }
@@ -665,7 +588,7 @@ class GameArtworkService {
                                 source = "wikimedia_original",
                                 width = ow,
                                 height = oh,
-                                priority = aspectPriority(ow, oh, landscape = 84, square = 60, portrait = 34)
+                                priority = aspectPriority(ow, oh, landscape = 88, square = 76, portrait = 64)
                             )
                         )
                     }
@@ -678,16 +601,64 @@ class GameArtworkService {
     }
 
     /**
-     * Fetches wide landscape promotional art or gameplay screenshots embedded directly in the
-     * game's English Wikipedia article. This gives console exclusives like Forza Horizon (2012)
-     * crisp widescreen artwork instead of a cropped portrait Xbox 360 box header.
+     * Checks whether a Wikipedia page title corresponds to an actual video game article
+     * before pulling embedded images from it.
+     */
+    private fun verifyWikipediaVideoGameTitle(title: String): String? {
+        val normalizedQuery = normalizeForMatch(title)
+        verifiedVideoGamePageTitles[normalizedQuery]?.let { return it }
+        val candidates = listOf("$title (video game)", title)
+        for (candidate in candidates) {
+            try {
+                val encoded = URLEncoder.encode(candidate, "UTF-8")
+                val url = "https://en.wikipedia.org/w/api.php" +
+                    "?action=query&titles=$encoded" +
+                    "&prop=description|extracts&exintro=1&explaintext=1&exchars=240&exlimit=max" +
+                    "&redirects=1&format=json&origin=*"
+                val body = httpGet(url) ?: continue
+                val pagesObj = JSONObject(body)
+                    .optJSONObject("query")
+                    ?.optJSONObject("pages")
+                    ?: continue
+                val keys = pagesObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (key == "-1") continue
+                    val page = pagesObj.optJSONObject(key) ?: continue
+                    val pageTitle = page.optString("title", "")
+                    if (pageTitle.contains("(disambiguation)", ignoreCase = true)) continue
+                    val description = page.optString("description", "").lowercase()
+                    val extract = page.optString("extract", "").lowercase()
+                    if (!isConfirmedVideoGamePage(pageTitle, description, extract)) continue
+                    val cleanPageTitle = pageTitle.replace(Regex("\\s*\\([^)]*\\)\\s*"), " ").trim()
+                    if (titleMatchScore(normalizedQuery, normalizeForMatch(cleanPageTitle)) < 85) continue
+                    verifiedVideoGamePageTitles[normalizedQuery] = pageTitle
+                    return pageTitle
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Wikipedia video game verification failed for '$candidate': ${e.message}")
+            }
+        }
+        return null
+    }
+
+    /**
+     * Fetches wide landscape promotional art or official cover art embedded directly in the
+     * game's verified English Wikipedia video game article.
      */
     private fun tryFetchWikipediaArticleLandscapeArt(
         title: String,
         preferredYear: String? = null
     ): List<RankedArtwork> {
-        val candidates = listOf("$title (video game)", title)
         val normalizedQuery = normalizeForMatch(title)
+        val verifiedTitle = verifyWikipediaVideoGameTitle(title)
+        val candidates = buildList {
+            verifiedTitle?.let { add(it) }
+            val disambiguated = "$title (video game)"
+            if (none { it.equals(disambiguated, ignoreCase = true) }) {
+                add(disambiguated)
+            }
+        }
         val effectivePreferredYear = preferredYear ?: extractEditionNumber(normalizedQuery)
             ?.takeIf { it.length == 4 }
         val queryTokens = normalizedQuery.split(" ").filter { it.length > 2 || it.all(Char::isDigit) }
@@ -716,6 +687,7 @@ class GameArtworkService {
                     if (!fileTitle.startsWith("file:")) continue
                     if (isLogoOrWordmarkName(rawFileTitle)) continue
                     if (ARTICLE_IMAGE_NOISE_TOKENS.any { it in fileTitle }) continue
+                    if (SCREENSHOT_REJECT_TOKENS.any { it in fileTitle }) continue
                     if (BAD_COVER_TOKENS.any { it in fileTitle }) continue
 
                     val imageInfo = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
@@ -726,7 +698,7 @@ class GameArtworkService {
                     val h = imageInfo.optInt("height", 0)
                     if (w < 360 || h < 180) continue
                     val aspect = w.toFloat() / h.toFloat()
-                    // Require genuinely wide landscape official artwork / key art
+                    // Require genuinely wide landscape official promotional key art / cover art
                     if (aspect < 1.25f || aspect > 2.25f) continue
                     // Skip wide PNGs that are frequently transparent text logos / wordmarks
                     if (mime == "image/png" && aspect > 2.0f) continue
@@ -740,25 +712,18 @@ class GameArtworkService {
                     }
                     if (!isValidCoverThumb(chosenUrl, w, h, rawFileTitle)) continue
 
-                    var score = 0
                     val isKeyArt = PROMO_KEY_ART_KEYWORDS.any { it in fileTitle }
-                    val isScreenshot = "screenshot" in fileTitle || "gameplay" in fileTitle || "screen" in fileTitle
+                    val isOfficialCover = OFFICIAL_COVER_KEYWORDS.any { it in fileTitle }
+                    // Strictly accept only official promotional key art or official cover/box art
+                    if (!isKeyArt && !isOfficialCover) continue
+
+                    var score = 0
                     val matchedTokens = queryTokens.count { it in fileTitle }
                     score += matchedTokens * 18
-                    if (isKeyArt) {
-                        score += 36
-                    } else if (LANDSCAPE_ART_KEYWORDS.any { it in fileTitle }) {
-                        score += 14
-                    }
-                    if (aspect in 1.5f..1.9f) {
-                        score += 15
-                    }
-                    if (w >= 640) {
-                        score += 10
-                    }
-                    if ("cover" in fileTitle || "box" in fileTitle) {
-                        score -= 8
-                    }
+                    if (isKeyArt) score += 40
+                    if (isOfficialCover) score += 32
+                    if (aspect in 1.5f..1.9f) score += 15
+                    if (w >= 640) score += 10
                     if (effectivePreferredYear != null) {
                         val yearsInFile = YEAR_TOKEN_REGEX.findAll(fileTitle)
                             .map { it.value }
@@ -769,22 +734,14 @@ class GameArtworkService {
                             score -= 45
                         }
                     }
-                    if (matchedTokens == 0 && !isKeyArt && LANDSCAPE_ART_KEYWORDS.none { it in fileTitle }) {
-                        continue
-                    }
 
-                    val artPriority = when {
-                        isKeyArt -> 90
-                        isScreenshot -> 70
-                        else -> 80
-                    }
                     ranked.add(
                         score to RankedArtwork(
                             imageUrl = chosenUrl,
-                            source = if (isKeyArt) "wikimedia_article_keyart" else "wikimedia_article_landscape",
+                            source = if (isKeyArt) "wikimedia_article_keyart" else "wikimedia_article_cover",
                             width = w,
                             height = h,
-                            priority = artPriority
+                            priority = if (isKeyArt) 96 else 94
                         )
                     )
                 }
@@ -802,7 +759,11 @@ class GameArtworkService {
     }
 
     private fun tryFetchAllFromWikipediaSearch(title: String): List<RankedArtwork> {
-        val searchTerms = listOf("$title video game", "\"$title\" video game")
+        val searchTerms = listOf(
+            "$title video game",
+            "$title video game official cover",
+            "\"$title\" video game"
+        )
         val normalizedQuery = normalizeForMatch(title)
         val ranked = mutableListOf<Pair<Int, RankedArtwork>>()
 
@@ -812,7 +773,8 @@ class GameArtworkService {
                 val url = "https://en.wikipedia.org/w/api.php" +
                     "?action=query&generator=search&gsrsearch=$searchQuery" +
                     "&gsrnamespace=0&gsrlimit=6" +
-                    "&prop=pageimages|description&piprop=thumbnail|original|name&pithumbsize=400" +
+                    "&prop=pageimages|description|extracts&exintro=1&explaintext=1&exchars=240&exlimit=max" +
+                    "&piprop=thumbnail|original|name&pithumbsize=400" +
                     "&format=json&origin=*"
                 val body = httpGet(url) ?: continue
                 val pagesObj = JSONObject(body)
@@ -828,16 +790,21 @@ class GameArtworkService {
                     if (pageTitle.contains("(disambiguation)", ignoreCase = true)) continue
                     val description = page.optString("description", "").lowercase()
                     if ("disambiguation" in description) continue
+                    val extract = page.optString("extract", "").lowercase()
 
                     val cleanPageTitle = pageTitle.replace(Regex("\\s*\\([^)]*\\)\\s*"), " ").trim()
                     val baseScore = titleMatchScore(normalizedQuery, normalizeForMatch(cleanPageTitle))
                     if (baseScore < 72) continue
 
+                    // Strictly reject non-gaming pages (e.g. rockets, films, TV shows, albums, clubs)
+                    if (!isConfirmedVideoGamePage(pageTitle, description, extract)) continue
+                    verifiedVideoGamePageTitles.putIfAbsent(normalizedQuery, pageTitle)
+
                     val pageImageName = page.optString("pageimage", "")
                     if (isLogoOrWordmarkName(pageImageName)) continue
 
                     var rank = baseScore
-                    if (GAME_DESCRIPTION_KEYWORDS.any { it in description }) {
+                    if (GAME_DESCRIPTION_KEYWORDS.any { it in description || it in extract }) {
                         rank += 25
                     }
                     if (pageTitle.contains("(video game)", ignoreCase = true)) {
@@ -860,7 +827,7 @@ class GameArtworkService {
                                 source = "wikimedia",
                                 width = tw,
                                 height = th,
-                                priority = aspectPriority(tw, th, landscape = 75, square = 48, portrait = 20)
+                                priority = aspectPriority(tw, th, landscape = 82, square = 78, portrait = 74)
                             )
                         )
                     }
@@ -880,7 +847,7 @@ class GameArtworkService {
                                 source = "wikimedia_search_orig",
                                 width = ow,
                                 height = oh,
-                                priority = aspectPriority(ow, oh, landscape = 73, square = 46, portrait = 18)
+                                priority = aspectPriority(ow, oh, landscape = 80, square = 76, portrait = 72)
                             )
                         )
                     }
@@ -912,12 +879,14 @@ class GameArtworkService {
                 val body = httpGet(url) ?: continue
                 val root = JSONObject(body)
                 if (root.optString("type", "") == "disambiguation") continue
-                val pageTitle = root.optString("title", "").replace(Regex("\\s*\\([^)]*\\)\\s*"), " ").trim()
-                if (titleMatchScore(normalizedQuery, normalizeForMatch(pageTitle)) < 80) continue
+                val rawPageTitle = root.optString("title", "")
+                val cleanPageTitle = rawPageTitle.replace(Regex("\\s*\\([^)]*\\)\\s*"), " ").trim()
+                if (titleMatchScore(normalizedQuery, normalizeForMatch(cleanPageTitle)) < 80) continue
                 val description = root.optString("description", "").lowercase()
-                if (candidate == title && description.isNotBlank() && GAME_DESCRIPTION_KEYWORDS.none { it in description }) {
-                    continue
-                }
+                val extract = root.optString("extract", "").lowercase()
+                if (!isConfirmedVideoGamePage(rawPageTitle, description, extract)) continue
+                verifiedVideoGamePageTitles.putIfAbsent(normalizedQuery, rawPageTitle)
+
                 val thumbObj = root.optJSONObject("thumbnail")
                 val thumb = thumbObj?.optString("source", "")?.trim()
                 val tw = thumbObj?.optInt("width", 0) ?: 0
@@ -929,7 +898,7 @@ class GameArtworkService {
                             source = "wikimedia_summary",
                             width = tw,
                             height = th,
-                            priority = aspectPriority(tw, th, landscape = 72, square = 40, portrait = 14)
+                            priority = aspectPriority(tw, th, landscape = 80, square = 76, portrait = 72)
                         )
                     )
                 }
@@ -944,7 +913,7 @@ class GameArtworkService {
                             source = "wikimedia_summary_orig",
                             width = ow,
                             height = oh,
-                            priority = aspectPriority(ow, oh, landscape = 70, square = 38, portrait = 12)
+                            priority = aspectPriority(ow, oh, landscape = 78, square = 74, portrait = 70)
                         )
                     )
                 }
@@ -953,6 +922,22 @@ class GameArtworkService {
             }
         }
         return out
+    }
+
+    private fun isConfirmedVideoGamePage(
+        pageTitle: String,
+        description: String,
+        extract: String
+    ): Boolean {
+        val lowerTitle = pageTitle.lowercase()
+        val lowerDesc = description.lowercase()
+        val lowerExtract = extract.lowercase()
+        if ("disambiguation" in lowerTitle || "disambiguation" in lowerDesc) return false
+        if ("(video game)" in lowerTitle || "(video game series)" in lowerTitle) return true
+        val descIsGame = GAME_DESCRIPTION_KEYWORDS.any { it in lowerDesc }
+        if (descIsGame) return true
+        if (NON_GAME_DESCRIPTION_KEYWORDS.any { it in lowerDesc }) return false
+        return GAME_DESCRIPTION_KEYWORDS.any { it in lowerExtract }
     }
 
     private fun aspectPriority(
@@ -1004,6 +989,7 @@ class GameArtworkService {
         val decoded = safeUrlDecode(thumb)
         val lower = decoded.lowercase()
         if (BAD_COVER_TOKENS.any { it in lower }) return false
+        if (NON_GAME_IMAGE_TOKENS.any { it in lower }) return false
         val fileBase = decoded.substringAfterLast('/').substringBefore('?')
         if (LOGO_WORD_REGEX.containsMatchIn(fileBase.lowercase())) return false
         if (LOGO_CAMEL_REGEX.containsMatchIn(fileBase)) return false
@@ -1243,7 +1229,6 @@ class GameArtworkService {
         private val PLAY_PACKAGE_REGEX = Regex("""href="/store/apps/details\?id=([a-zA-Z0-9._]+)""")
         private val PLAY_OG_TITLE_REGEX = Regex("""<meta\s+property="og:title"\s+content="([^"]+)"""")
         private val PLAY_OG_IMAGE_REGEX = Regex("""<meta\s+property="og:image"\s+content="([^"]+)"""")
-        private val PLAY_WIDE_BANNER_REGEX = Regex("""https://play-lh\.googleusercontent\.com/([A-Za-z0-9_-]+)=w(\d{3,4})-h(\d{3,4})""")
         private val LOGO_WORD_REGEX = Regex("""(^|[^a-z])logo([^a-z]|$)""")
         private val LOGO_CAMEL_REGEX = Regex("""[a-z0-9]Logo([A-Z0-9._-]|$)""")
 
@@ -1275,7 +1260,8 @@ class GameArtworkService {
             "gangster",
             "auto theft",
             "quiz for",
-            "mods for"
+            "mods for",
+            "sideswipe"
         )
 
         private val SUPPORTED_IMAGE_MIMES = setOf(
@@ -1297,15 +1283,44 @@ class GameArtworkService {
             "hero"
         )
 
-        private val LANDSCAPE_ART_KEYWORDS = listOf(
-            "gameplay",
+        private val OFFICIAL_COVER_KEYWORDS = listOf(
+            "cover",
+            "box_art",
+            "boxart",
+            "case_art",
+            "packshot",
+            "cover_art",
+            "coverart",
+            "front_cover",
+            "retail"
+        )
+
+        private val SCREENSHOT_REJECT_TOKENS = listOf(
             "screenshot",
+            "gameplay",
+            "in-game",
+            "ingame",
+            "in_game",
+            "_screen",
+            "screen_",
+            "hud_",
+            "_hud",
+            "minimap",
+            "scoreboard",
+            "lobby",
+            "inventory",
+            "settings_menu",
+            "combat_screen",
+            "menu_screen"
+        )
+
+        private val LANDSCAPE_ART_KEYWORDS = listOf(
             "key_art",
             "keyart",
             "promo",
             "promotional",
             "wallpaper",
-            "screen",
+            "cover",
             "art",
             "hero",
             "poster",
@@ -1331,12 +1346,6 @@ class GameArtworkService {
             "booth",
             "gamescom",
             "e3_",
-            "box_art",
-            "boxart",
-            "case_art",
-            "packshot",
-            "xbox_360",
-            "playstation",
             "dvd",
             "cartridge",
             "disc",
@@ -1401,9 +1410,112 @@ class GameArtworkService {
             "console"
         )
 
+        private val NON_GAME_IMAGE_TOKENS = listOf(
+            "nasa",
+            "spacex",
+            "spacecraft",
+            "space_shuttle",
+            "shuttle_",
+            "launch_vehicle",
+            "rocket_launch",
+            "rocket_engine",
+            "sounding_rocket",
+            "v-2_rocket",
+            "v2_rocket",
+            "saturn_v",
+            "falcon_9",
+            "falcon_heavy",
+            "starship_",
+            "apollo_",
+            "soyuz",
+            "ariane",
+            "blue_origin",
+            "atlas_v",
+            "delta_iv",
+            "orbiter",
+            "astronaut",
+            "cosmonaut",
+            "missile",
+            "liftoff",
+            "lift-off",
+            "launch_pad",
+            "launchpad",
+            "space_station",
+            "iss_",
+            "hubble",
+            "lunar_module",
+            "command_module",
+            "propellant",
+            "spaceflight"
+        )
+
+        private val NON_GAME_DESCRIPTION_KEYWORDS = listOf(
+            "launch vehicle",
+            "spacecraft",
+            "spaceflight",
+            "rocket engine",
+            "rocket launch",
+            "sounding rocket",
+            "ballistic missile",
+            "missile",
+            "space shuttle",
+            "space station",
+            "orbital",
+            "aerospace",
+            "nasa",
+            "spacex",
+            "astronaut",
+            "cosmonaut",
+            "satellite",
+            "space probe",
+            "film",
+            "movie",
+            "television series",
+            "tv series",
+            "miniseries",
+            "anime series",
+            "manga",
+            "comic book",
+            "novel",
+            "book by",
+            "studio album",
+            "soundtrack album",
+            "song by",
+            "single by",
+            "music band",
+            "rock band",
+            "musician",
+            "rapper",
+            "singer",
+            "actor",
+            "actress",
+            "footballer",
+            "basketball player",
+            "athlete",
+            "association football club",
+            "football club",
+            "sports club",
+            "politician",
+            "aircraft",
+            "warship",
+            "locomotive",
+            "passenger car",
+            "motorcycle",
+            "species of",
+            "genus of",
+            "city in",
+            "town in",
+            "village in",
+            "river in",
+            "island in",
+            "municipality"
+        )
+
         private val GAME_DESCRIPTION_KEYWORDS = listOf(
             "video game",
+            "action game",
             "racing game",
+            "driving game",
             "sports game",
             "fighting game",
             "puzzle game",
@@ -1415,40 +1527,46 @@ class GameArtworkService {
             "indie game",
             "platform game",
             "rhythm game",
-            "card game",
             "stealth game",
-            "tactical",
-            "arcade",
+            "role-playing game",
+            "mmorpg",
+            "moba",
+            "vehicular soccer",
             "action-adventure",
             "action role-playing",
             "role-playing",
             "first-person shooter",
             "third-person shooter",
-            "shooter",
+            "shooter game",
             "battle royale",
             "roguelike",
             "metroidvania",
             "visual novel",
             "platformer",
-            "open world",
-            "open-world",
-            "sandbox",
-            "multiplayer",
-            "racing",
-            "driving",
-            "upcoming",
-            "game by",
-            "rockstar games",
-            "nintendo",
+            "open-world game",
+            "open world game",
+            "sandbox game",
+            "esports",
             "playstation",
             "xbox",
+            "nintendo",
+            "psyonix",
+            "rockstar games",
             "ubisoft",
             "capcom",
             "sega",
             "square enix",
             "electronic arts",
             "activision",
-            "bandai namco"
+            "bandai namco",
+            "epic games",
+            "valve",
+            "riot games",
+            "blizzard",
+            "konami",
+            "bethesda",
+            "fromsoftware",
+            "sony interactive"
         )
     }
 }

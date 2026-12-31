@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.AccentTheme
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -24,6 +25,7 @@ class ThemePreferences(private val context: Context) {
     private val aiCoachUsageDateKey = stringPreferencesKey("ai_coach_usage_date")
     private val aiCoachUsageCountKey = intPreferencesKey("ai_coach_usage_count")
     private val offlineSavedGuideIdsKey = stringSetPreferencesKey("offline_saved_guide_ids")
+    private val lastAppliedCacheVersionKey = intPreferencesKey("last_applied_cache_version")
 
     val themeMode: Flow<ThemeMode> = context.ludexDataStore.data.map { prefs ->
         val raw = prefs[themeModeKey]
@@ -93,6 +95,15 @@ class ThemePreferences(private val context: Context) {
             val current = prefs[offlineSavedGuideIdsKey]?.toMutableSet() ?: mutableSetOf()
             if (saved) current.add(cleanId) else current.remove(cleanId)
             prefs[offlineSavedGuideIdsKey] = current
+        }
+    }
+
+    suspend fun getLastAppliedCacheVersion(): Int =
+        context.ludexDataStore.data.first()[lastAppliedCacheVersionKey] ?: 0
+
+    suspend fun setLastAppliedCacheVersion(version: Int) {
+        context.ludexDataStore.edit { prefs ->
+            prefs[lastAppliedCacheVersionKey] = version
         }
     }
 

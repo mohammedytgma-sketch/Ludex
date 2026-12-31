@@ -50,6 +50,9 @@ import java.util.Collections
 import java.util.UUID
 
 private const val TAG = "LudexViewModel"
+private const val LOAD_MORE_BATCH_SIZE = 10
+private const val MAX_LOAD_MORE_REFILL_ATTEMPTS = 2
+private const val SHORT_EXCLUDE_LIMIT = 25
 
 sealed interface LicenseActivationState {
     data object Idle : LicenseActivationState
@@ -65,7 +68,8 @@ class LudexViewModel(
     val currentUserEmail: String = "",
     val currentUserPhotoUrl: String? = null,
     val isSignedIn: Boolean = true,
-    private val gumroadLicenseService: GumroadLicenseService = GumroadLicenseService()
+    private val gumroadLicenseService: GumroadLicenseService = GumroadLicenseService(),
+    private val onClearImageCache: () -> Unit = {}
 ) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = themePreferences.themeMode
@@ -135,6 +139,7 @@ class LudexViewModel(
         Collections.synchronizedSet(mutableSetOf())
     private val artworkFallbackAttempts: MutableMap<String, Int> =
         Collections.synchronizedMap(mutableMapOf())
+    private val cachePurgeCompleted = MutableStateFlow(false)
 
     private val dossierPrefetchSemaphore = Semaphore(1)
     private val prefetchedDossierIds: MutableSet<String> =
@@ -306,17 +311,34 @@ class LudexViewModel(
                 }
         }
         viewModelScope.launch {
-            repository.purgeOutdatedArtworkCache()
+            delay(450)
+            val lastVersion = themePreferences.getLastAppliedCacheVersion()
+            val shouldForceClear = lastVersion < com.example.data.repository.CACHE_VERSION
+            repository.purgeOutdatedArtworkCache(forceClearAll = shouldForceClear)
+            if (shouldForceClear) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    onClearImageCache()
+                }
+                reportedFailedArtworkKeys.clear()
+                artworkFallbackAttempts.clear()
+                themePreferences.setLastAppliedCacheVersion(com.example.data.repository.CACHE_VERSION)
+            }
             attemptedArtworkIds.clear()
-            delay(200)
+            cachePurgeCompleted.value = true
             com.example.data.CuratedCatalog.featuredGames.forEach { game ->
-                requestArtwork(game.title)
+                requestArtwork(game.title, forceRetryMiss = shouldForceClear)
             }
             com.example.data.CuratedCatalog.mobileGames.forEach { game ->
-                requestArtwork(game.title)
+                requestArtwork(game.title, forceRetryMiss = shouldForceClear)
+            }
+            if (shouldForceClear) {
+                recentGames.value.forEach { game ->
+                    requestArtwork(game.title, forceRetryMiss = true)
+                }
             }
         }
         viewModelScope.launch {
+            cachePurgeCompleted.first { it }
             recentGames.collect { list ->
                 list.forEach { game -> requestArtwork(game.title) }
             }
@@ -393,7 +415,7 @@ class LudexViewModel(
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
         val gameId = normalizeGameId(cleanTitle)
-        if (!artworkUrls.value[gameId].isNullOrBlank()) return
+        if (!forceRetryMiss && !artworkUrls.value[gameId].isNullOrBlank()) return
         if (forceRetryMiss) {
             attemptedArtworkIds.remove(gameId)
         }
@@ -501,7 +523,7 @@ class LudexViewModel(
                                     "Verified! ${result.productName} is now active on your account."
                                 )
                                 (_detailState.value as? DetailUiState.Success)?.dossier?.let { openDossier ->
-                                    loadGameDeals(openDossier.title)
+                                    loadGameDeals(openDossier.title, platforms = openDossier.platforms)
                                 }
                             }
                             .onFailure { error ->
@@ -678,7 +700,11 @@ class LudexViewModel(
         }
     }
 
-    fun loadGameDeals(gameTitle: String, forceRefresh: Boolean = false) {
+    fun loadGameDeals(
+        gameTitle: String,
+        forceRefresh: Boolean = false,
+        platforms: List<String> = emptyList()
+    ) {
         if (!isPro.value) return
         val cleanTitle = gameTitle.trim()
         if (cleanTitle.isEmpty()) return
@@ -689,11 +715,18 @@ class LudexViewModel(
                 return
             }
         }
+        val resolvedPlatforms = platforms.ifEmpty {
+            (_detailState.value as? DetailUiState.Success)
+                ?.dossier
+                ?.takeIf { normalizeGameId(it.title) == gameId || it.id == gameId }
+                ?.platforms
+                ?: emptyList()
+        }
         dealsJob?.cancel()
         dealsJob = viewModelScope.launch {
             _dealsState.value = DealsUiState.Loading
             try {
-                val info = repository.fetchGameDeals(cleanTitle)
+                val info = repository.fetchGameDeals(cleanTitle, resolvedPlatforms)
                 dealsCache[gameId] = info
                 _dealsState.value = DealsUiState.Success(info)
             } catch (e: TimeoutCancellationException) {
@@ -928,29 +961,54 @@ class LudexViewModel(
         val nextPage = (discoverPageByFilter[filter] ?: 1) + 1
 
         discoverMoreJob?.cancel()
+        _discoverLoadingMore.value = true
+        _discoverLoadMoreError.value = null
         discoverMoreJob = viewModelScope.launch {
-            _discoverLoadingMore.value = true
-            _discoverLoadMoreError.value = null
+            val accumulated = mutableListOf<GameSummary>()
+            val seenIds = alreadyIds.toMutableSet()
+            val excludePool = alreadyShown.map { it.title }.toMutableList()
+            var attempt = 0
             try {
-                val fetched = repository.searchGames(
-                    query = "discover:",
-                    platformFilter = filter,
-                    forceRefresh = true,
-                    page = nextPage,
-                    excludeTitles = alreadyShown.map { it.title }
-                )
-                val added = fetched
-                    .distinctBy { normalizeGameId(it.title) }
-                    .filter { normalizeGameId(it.title) !in alreadyIds }
+                while (accumulated.size < LOAD_MORE_BATCH_SIZE && attempt < MAX_LOAD_MORE_REFILL_ATTEMPTS) {
+                    val shortExcludes = excludePool.takeLast(SHORT_EXCLUDE_LIMIT)
+                    val fetched = try {
+                        repository.searchGames(
+                            query = "discover:",
+                            platformFilter = filter,
+                            forceRefresh = true,
+                            page = nextPage + attempt,
+                            excludeTitles = shortExcludes
+                        )
+                    } catch (e: CancellationException) {
+                        if (accumulated.isNotEmpty() && e is TimeoutCancellationException) break
+                        throw e
+                    } catch (e: Exception) {
+                        if (accumulated.isNotEmpty()) break
+                        throw e
+                    }
+                    val uniqueNew = fetched
+                        .distinctBy { normalizeGameId(it.title) }
+                        .filter { seenIds.add(normalizeGameId(it.title)) }
+                    attempt++
+                    if (uniqueNew.isEmpty()) break
+                    accumulated.addAll(uniqueNew)
+                    excludePool.addAll(uniqueNew.map { it.title })
+                }
+                val added = accumulated.take(LOAD_MORE_BATCH_SIZE)
                 val updatedExtras = currentExtras + added
-                val hasMore = added.isNotEmpty()
-                discoverPageByFilter[filter] = nextPage
+                val resolvedPage = nextPage + (attempt - 1).coerceAtLeast(0)
+                val hasMore = true
+                discoverPageByFilter[filter] = resolvedPage
                 discoverExtraByFilter[filter] = updatedExtras
                 discoverHasMoreByFilter[filter] = hasMore
                 if (_discoverPlatformFilter.value == filter) {
                     _discoverExtraGames.value = updatedExtras
                     _discoverHasMore.value = hasMore
+                    if (added.isEmpty()) {
+                        _discoverLoadMoreError.value = "No new titles returned. Tap to try again."
+                    }
                 }
+                Log.d(TAG, "Discover loadMore page=$resolvedPage filter=$filter added=${added.size}")
                 added.forEach { requestArtwork(it.title) }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Load more discover timed out", e)
@@ -1098,17 +1156,38 @@ class LudexViewModel(
         loadMoreSearchJob?.cancel()
         _searchState.value = current.copy(isLoadingMore = true, loadMoreError = null)
         loadMoreSearchJob = viewModelScope.launch {
+            val accumulated = mutableListOf<GameSummary>()
+            val seenIds = alreadyIds.toMutableSet()
+            val excludePool = alreadyPool.map { it.title }.toMutableList()
+            var attempt = 0
             try {
-                val fetched = repository.searchGames(
-                    query = rawQuery,
-                    platformFilter = filter,
-                    forceRefresh = true,
-                    page = nextPage,
-                    excludeTitles = alreadyPool.map { it.title }
-                )
-                val added = fetched
-                    .distinctBy { normalizeGameId(it.title) }
-                    .filter { normalizeGameId(it.title) !in alreadyIds }
+                while (accumulated.size < LOAD_MORE_BATCH_SIZE && attempt < MAX_LOAD_MORE_REFILL_ATTEMPTS) {
+                    val shortExcludes = excludePool.takeLast(SHORT_EXCLUDE_LIMIT)
+                    val fetched = try {
+                        repository.searchGames(
+                            query = rawQuery,
+                            platformFilter = filter,
+                            forceRefresh = true,
+                            page = nextPage + attempt,
+                            excludeTitles = shortExcludes
+                        )
+                    } catch (e: CancellationException) {
+                        if (accumulated.isNotEmpty() && e is TimeoutCancellationException) break
+                        throw e
+                    } catch (e: Exception) {
+                        if (accumulated.isNotEmpty()) break
+                        throw e
+                    }
+                    val uniqueNew = fetched
+                        .distinctBy { normalizeGameId(it.title) }
+                        .filter { seenIds.add(normalizeGameId(it.title)) }
+                    attempt++
+                    if (uniqueNew.isEmpty()) break
+                    accumulated.addAll(uniqueNew)
+                    excludePool.addAll(uniqueNew.map { it.title })
+                }
+                val added = accumulated.take(LOAD_MORE_BATCH_SIZE)
+                val resolvedPage = nextPage + (attempt - 1).coerceAtLeast(0)
                 val latest = _searchState.value as? SearchUiState.Results ?: return@launch
                 if (latest.query == current.query) {
                     val combinedRaw = alreadyPool + added
@@ -1120,7 +1199,7 @@ class LudexViewModel(
                     )
                     _searchState.value = latest.copy(
                         items = displayItems,
-                        page = nextPage,
+                        page = resolvedPage,
                         isLoadingMore = false,
                         hasMore = added.isNotEmpty(),
                         loadMoreError = null
@@ -1217,7 +1296,7 @@ class LudexViewModel(
                 }
                 _detailState.value = DetailUiState.Success(memDossier.copy(isFromCache = true))
                 if (isPro.value) {
-                    loadGameDeals(memDossier.title)
+                    loadGameDeals(memDossier.title, platforms = memDossier.platforms)
                 }
                 viewModelScope.launch {
                     try {
@@ -1240,7 +1319,7 @@ class LudexViewModel(
                 }
                 _detailState.value = DetailUiState.Success(dossier)
                 if (isPro.value) {
-                    loadGameDeals(dossier.title)
+                    loadGameDeals(dossier.title, platforms = dossier.platforms)
                 }
                 // Sync to Firestore asynchronously without blocking detail rendering
                 viewModelScope.launch {
@@ -1458,7 +1537,8 @@ class LudexViewModel(
         private val currentUserDisplayName: String,
         private val currentUserEmail: String = "",
         private val currentUserPhotoUrl: String? = null,
-        private val isSignedIn: Boolean = true
+        private val isSignedIn: Boolean = true,
+        private val onClearImageCache: () -> Unit = {}
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1469,7 +1549,8 @@ class LudexViewModel(
                     currentUserDisplayName = currentUserDisplayName,
                     currentUserEmail = currentUserEmail,
                     currentUserPhotoUrl = currentUserPhotoUrl,
-                    isSignedIn = isSignedIn
+                    isSignedIn = isSignedIn,
+                    onClearImageCache = onClearImageCache
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

@@ -124,12 +124,12 @@ fun ProDealsCard(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Compare Steam, PlayStation & Xbox",
+                            text = "Compare Steam, Epic, PlayStation & more",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Upgrade to Ludex Pro for live Steam pricing and store links.",
+                            text = "Upgrade to Ludex Pro for live Steam & Epic pricing and store links.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -161,7 +161,7 @@ fun ProDealsCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Checking Steam live price & store links…",
+                            text = "Checking Steam, Epic & store links…",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -262,7 +262,7 @@ private data class CompactPriceDisplay(
 )
 
 private val LeadingPriceRegex = Regex(
-    """^(\$[\d,]+(?:\.\d{1,2})?|€[\d,]+(?:\.\d{1,2})?|£[\d,]+(?:\.\d{1,2})?|Free to Play|Free|N/A|TBA)\b[\s\-–—·:,]*(.*)$""",
+    """^(\$[\d,]+(?:\.\d{1,2})?|€[\d,]+(?:\.\d{1,2})?|£[\d,]+(?:\.\d{1,2})?|Free to Play|Free Now|Free|N/A|TBA)\b[\s\-–—·:,]*(.*)$""",
     RegexOption.IGNORE_CASE
 )
 
@@ -327,7 +327,7 @@ private fun StoreDealRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("store_deal_${deal.storeName.lowercase()}"),
+            .testTag("store_deal_${deal.storeName.lowercase().replace(' ', '_')}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -339,7 +339,7 @@ private fun StoreDealRow(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = if (deal.storeName == "Steam") {
+                imageVector = if (deal.storeName == "Steam" || deal.storeName == "Epic Games Store") {
                     Icons.Rounded.Storefront
                 } else {
                     Icons.Rounded.SportsEsports

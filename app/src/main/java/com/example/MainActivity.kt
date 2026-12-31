@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.imageLoader
 import com.example.data.ai.GeminiGameService
 import com.example.data.local.LudexDatabase
 import com.example.data.local.ThemePreferences
@@ -93,7 +94,12 @@ private fun LudexRoot() {
                         currentUserDisplayName = displayName,
                         currentUserEmail = userEmail,
                         currentUserPhotoUrl = userPhotoUrl,
-                        isSignedIn = true
+                        isSignedIn = true,
+                        onClearImageCache = {
+                            val loader = appContext.imageLoader
+                            loader.memoryCache?.clear()
+                            loader.diskCache?.clear()
+                        }
                     )
                 }
             )
