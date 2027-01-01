@@ -145,5 +145,135 @@ service cloud.firestore {
       allow get: if isSignedIn();
       allow list, create, update, delete: if false;
     }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'mohammedytgma@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidCommunityPost(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500)) &&
+        data.authorIsPro is bool &&
+        data.gameTag is string && data.gameTag.size() >= 1 && data.gameTag.size() <= 80 &&
+        data.postType is string && data.postType in ['Review', 'Tip', 'Question', 'Discussion'] &&
+        (!('rating' in data) || data.rating == null || (data.rating is int && data.rating >= 1 && data.rating <= 5)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 400 &&
+        (!('imageBase64' in data) || data.imageBase64 == null || (data.imageBase64 is string && data.imageBase64.size() <= 260000)) &&
+        (!('clipUrl' in data) || data.clipUrl == null || (data.clipUrl is string && data.clipUrl.size() <= 300 && (data.clipUrl.size() == 0 || data.clipUrl.matches('^https://.*')))) &&
+        (!('edited' in data) || data.edited is bool) &&
+        data.likeCount is int && data.likeCount >= 0 &&
+        data.commentCount is int && data.commentCount >= 0 &&
+        data.likedBy is list && data.likedBy.size() <= 2000 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    function isValidPostEdit() {
+      let affected = incoming().diff(existing()).affectedKeys();
+      return existing().authorId == request.auth.uid &&
+        affected.hasOnly(['gameTag', 'postType', 'rating', 'text', 'imageBase64', 'clipUrl', 'edited', 'updatedAt']) &&
+        incoming().likeCount == existing().likeCount &&
+        incoming().commentCount == existing().commentCount &&
+        incoming().likedBy == existing().likedBy &&
+        isValidPastOrNowTimestamp(incoming().updatedAt);
+    }
+
+    function isValidLikeToggle() {
+      let affected = incoming().diff(existing()).affectedKeys();
+      let added = incoming().likedBy.removeAll(existing().likedBy);
+      let removed = existing().likedBy.removeAll(incoming().likedBy);
+      return affected.hasOnly(['likedBy', 'likeCount', 'updatedAt']) &&
+        incoming().likedBy is list &&
+        incoming().likedBy.size() <= 2000 &&
+        incoming().likeCount is int && incoming().likeCount >= 0 &&
+        isValidPastOrNowTimestamp(incoming().updatedAt) &&
+        (
+          (added.size() == 1 && removed.size() == 0 && added[0] == request.auth.uid && incoming().likeCount == existing().likeCount + 1) ||
+          (removed.size() == 1 && added.size() == 0 && removed[0] == request.auth.uid && incoming().likeCount == existing().likeCount - 1)
+        );
+    }
+
+    function isValidCommentCountChange() {
+      let affected = incoming().diff(existing()).affectedKeys();
+      return affected.hasOnly(['commentCount', 'updatedAt']) &&
+        incoming().commentCount is int && incoming().commentCount >= 0 &&
+        isValidPastOrNowTimestamp(incoming().updatedAt) &&
+        (
+          incoming().commentCount == existing().commentCount + 1 ||
+          incoming().commentCount == existing().commentCount - 1
+        );
+    }
+
+    function isValidCommunityComment(data, postId) {
+      return data.postId is string && data.postId == postId &&
+        data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        (!('authorPhotoUrl' in data) || (data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500)) &&
+        data.authorIsPro is bool &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 300 &&
+        isValidPastOrNowTimestamp(data.createdAt) &&
+        isValidPastOrNowTimestamp(data.updatedAt);
+    }
+
+    match /community_posts/{postId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+        isValidId(postId) &&
+        incoming().keys().hasAll([
+          'authorId', 'authorName', 'authorIsPro', 'gameTag', 'postType',
+          'text', 'likeCount', 'commentCount', 'likedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'authorId', 'authorName', 'authorPhotoUrl', 'authorIsPro', 'gameTag', 'postType',
+          'rating', 'text', 'imageBase64', 'clipUrl', 'edited',
+          'likeCount', 'commentCount', 'likedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().likeCount == 0 &&
+        incoming().commentCount == 0 &&
+        incoming().likedBy.size() == 0 &&
+        isValidCommunityPost(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(postId) &&
+        isValidCommunityPost(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        (isValidLikeToggle() || isValidCommentCountChange() || isValidPostEdit());
+
+      allow delete: if isSignedIn() &&
+        isValidId(postId) &&
+        (existing().authorId == request.auth.uid || isAdmin());
+
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn();
+
+        allow create: if isSignedIn() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          incoming().keys().hasAll([
+            'postId', 'authorId', 'authorName', 'authorIsPro',
+            'text', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'postId', 'authorId', 'authorName', 'authorPhotoUrl', 'authorIsPro',
+            'text', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().authorId == request.auth.uid &&
+          isValidCommunityComment(incoming(), postId);
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          (existing().authorId == request.auth.uid || isAdmin());
+      }
+    }
   }
 }

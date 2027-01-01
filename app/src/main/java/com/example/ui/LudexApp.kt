@@ -20,10 +20,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
@@ -64,12 +66,15 @@ import com.example.ui.components.LocalReportArtworkFailure
 import com.example.ui.components.LocalRequestArtwork
 import com.example.ui.components.ProPaywallSheet
 import com.example.ui.components.ThemeSelectorSheet
+import com.example.ui.screens.CommunityScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.GameDetailScreen
+import com.example.ui.screens.NewsArticleReaderScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SavedScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.theme.AccentTheme
+import com.example.ui.theme.LudexAppearance
 import com.example.ui.theme.LudexTheme
 import com.example.ui.theme.LudexThemeExtras
 import com.example.ui.theme.ThemeMode
@@ -96,6 +101,13 @@ private val TopLevelDestinations = listOf(
         selectedIcon = Icons.Rounded.Search,
         unselectedIcon = Icons.Outlined.Search,
         testTag = "nav_search"
+    ),
+    NavDestination(
+        tab = AppTab.COMMUNITY,
+        labelRes = R.string.nav_community,
+        selectedIcon = Icons.Rounded.Forum,
+        unselectedIcon = Icons.Outlined.Forum,
+        testTag = "nav_community"
     ),
     NavDestination(
         tab = AppTab.SAVED,
@@ -163,6 +175,21 @@ fun LudexApp(
     val discoverLoadMoreError by viewModel.discoverLoadMoreError.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val updateMessage by viewModel.updateMessage.collectAsStateWithLifecycle()
+    val communityFeedState by viewModel.communityFeedState.collectAsStateWithLifecycle()
+    val communityFilter by viewModel.communityFilter.collectAsStateWithLifecycle()
+    val isPublishingPost by viewModel.isPublishingPost.collectAsStateWithLifecycle()
+    val communityPublishError by viewModel.communityPublishError.collectAsStateWithLifecycle()
+    val activeCommentsPost by viewModel.activeCommentsPost.collectAsStateWithLifecycle()
+    val communityComments by viewModel.communityComments.collectAsStateWithLifecycle()
+    val isCommentsLoading by viewModel.isCommentsLoading.collectAsStateWithLifecycle()
+    val isSendingComment by viewModel.isSendingComment.collectAsStateWithLifecycle()
+    val discoverSubTab by viewModel.discoverSubTab.collectAsStateWithLifecycle()
+    val followedStudioKeys by viewModel.followedStudioKeys.collectAsStateWithLifecycle()
+    val activeStudioFilterKey by viewModel.activeStudioFilterKey.collectAsStateWithLifecycle()
+    val studioNewsState by viewModel.studioNewsState.collectAsStateWithLifecycle()
+    val selectedNewsArticle by viewModel.selectedNewsArticle.collectAsStateWithLifecycle()
+    val newsReaderState by viewModel.newsReaderState.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
 
     val effectiveAccent = if (isPro) selectedAccentTheme else AccentTheme.LIME
     val context = LocalContext.current
@@ -181,7 +208,12 @@ fun LudexApp(
 
     LaunchedEffect(updateMessage) {
         val message = updateMessage ?: return@LaunchedEffect
-        val duration = if (message.length > 45 || message.startsWith("Update check failed", ignoreCase = true)) {
+        val duration = if (
+            message.length > 45 ||
+            message.startsWith("Update check failed", ignoreCase = true) ||
+            message.startsWith("Could not publish post", ignoreCase = true) ||
+            message.startsWith("Could not update post", ignoreCase = true)
+        ) {
             Toast.LENGTH_LONG
         } else {
             Toast.LENGTH_SHORT
@@ -192,7 +224,8 @@ fun LudexApp(
 
     LudexTheme(
         themeMode = themeMode,
-        accentTheme = effectiveAccent
+        accentTheme = effectiveAccent,
+        appearance = appearance
     ) {
         val ext = LudexThemeExtras.colors
 
@@ -256,7 +289,27 @@ fun LudexApp(
                         onClearQaChat = { viewModel.clearQaChat() }
                     )
                 } else {
-                    if (useRail) {
+                    AnimatedContent(
+                        targetState = selectedNewsArticle,
+                        transitionSpec = {
+                            if (targetState != null && initialState == null) {
+                                (slideInHorizontally(animationSpec = tween(200)) { it / 6 } + fadeIn(tween(180))) togetherWith fadeOut(tween(120))
+                            } else if (targetState == null && initialState != null) {
+                                fadeIn(tween(150)) togetherWith (slideOutHorizontally(animationSpec = tween(180)) { it / 6 } + fadeOut(tween(120)))
+                            } else {
+                                fadeIn(tween(140)) togetherWith fadeOut(tween(100))
+                            }
+                        },
+                        label = "news_reader_transition"
+                    ) { openArticle ->
+                        if (openArticle != null) {
+                            NewsArticleReaderScreen(
+                                article = openArticle,
+                                readerState = newsReaderState,
+                                onBack = { viewModel.closeNewsArticle() },
+                                onRetry = { viewModel.retryNewsArticle() }
+                            )
+                        } else if (useRail) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -319,6 +372,19 @@ fun LudexApp(
                                     accentTheme = selectedAccentTheme,
                                     offlineGuideCount = offlineSavedGuideIds.size,
                                     isCheckingForUpdates = updateState is AppUpdateUiState.Checking,
+                                    communityFeedState = communityFeedState,
+                                    communityFilter = communityFilter,
+                                    isPublishingPost = isPublishingPost,
+                                    communityPublishError = communityPublishError,
+                                    activeCommentsPost = activeCommentsPost,
+                                    communityComments = communityComments,
+                                    isCommentsLoading = isCommentsLoading,
+                                    isSendingComment = isSendingComment,
+                                    discoverSubTab = discoverSubTab,
+                                    followedStudioKeys = followedStudioKeys,
+                                    activeStudioFilterKey = activeStudioFilterKey,
+                                    studioNewsState = studioNewsState,
+                                    appearance = appearance,
                                     onSignOut = onSignOut,
                                     viewModel = viewModel
                                 )
@@ -364,7 +430,8 @@ fun LudexApp(
                                                 label = {
                                                     Text(
                                                         text = stringResource(dest.labelRes),
-                                                        style = MaterialTheme.typography.labelSmall
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1
                                                     )
                                                 },
                                                 colors = NavigationBarItemDefaults.colors(
@@ -408,11 +475,25 @@ fun LudexApp(
                                 accentTheme = selectedAccentTheme,
                                 offlineGuideCount = offlineSavedGuideIds.size,
                                 isCheckingForUpdates = updateState is AppUpdateUiState.Checking,
+                                communityFeedState = communityFeedState,
+                                communityFilter = communityFilter,
+                                isPublishingPost = isPublishingPost,
+                                communityPublishError = communityPublishError,
+                                activeCommentsPost = activeCommentsPost,
+                                communityComments = communityComments,
+                                isCommentsLoading = isCommentsLoading,
+                                isSendingComment = isSendingComment,
+                                discoverSubTab = discoverSubTab,
+                                followedStudioKeys = followedStudioKeys,
+                                activeStudioFilterKey = activeStudioFilterKey,
+                                studioNewsState = studioNewsState,
+                                appearance = appearance,
                                 onSignOut = onSignOut,
                                 viewModel = viewModel,
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
+                    }
                     }
                 }
             }
@@ -431,10 +512,16 @@ fun LudexApp(
                 ThemeSelectorSheet(
                     currentMode = themeMode,
                     currentAccent = selectedAccentTheme,
+                    appearance = appearance,
                     isPro = isPro,
                     displayName = viewModel.currentUserDisplayName,
                     onSelectMode = { viewModel.setThemeMode(it) },
+                    onSelectDarkSurface = { viewModel.setDarkSurfaceStyle(it) },
                     onSelectAccent = { viewModel.selectAccentTheme(it) },
+                    onPreviewCustomAccent = { h, s -> viewModel.previewCustomAccent(h, s) },
+                    onCommitCustomAccent = { h, s -> viewModel.commitCustomAccent(h, s) },
+                    onSelectCardDensity = { viewModel.setCardDensity(it) },
+                    onSelectTextScale = { viewModel.setTextScale(it) },
                     onOpenProModal = { viewModel.openPaywall() },
                     onSignOut = onSignOut,
                     onDismiss = { viewModel.setShowThemeSheet(false) }
@@ -494,6 +581,19 @@ private fun TabContent(
     accentTheme: AccentTheme,
     offlineGuideCount: Int,
     isCheckingForUpdates: Boolean,
+    communityFeedState: com.example.data.remote.CommunityFeedUiState,
+    communityFilter: com.example.data.remote.CommunityFilter,
+    isPublishingPost: Boolean,
+    communityPublishError: String?,
+    activeCommentsPost: com.example.data.remote.CommunityPost?,
+    communityComments: List<com.example.data.remote.CommunityComment>,
+    isCommentsLoading: Boolean,
+    isSendingComment: Boolean,
+    discoverSubTab: com.example.data.remote.DiscoverSubTab,
+    followedStudioKeys: Set<String>,
+    activeStudioFilterKey: String?,
+    studioNewsState: com.example.data.remote.StudioNewsUiState,
+    appearance: LudexAppearance,
     onSignOut: () -> Unit,
     viewModel: LudexViewModel,
     modifier: Modifier = Modifier
@@ -527,7 +627,17 @@ private fun TabContent(
                 onThemeButtonClick = { viewModel.setShowThemeSheet(true) },
                 onUpgradeClick = { viewModel.openPaywall() },
                 onSelectRecVibe = { viewModel.selectRecVibe(it) },
-                onGenerateRecommendations = { viewModel.generateRecommendations() }
+                onGenerateRecommendations = { viewModel.generateRecommendations() },
+                discoverSubTab = discoverSubTab,
+                onSelectSubTab = { viewModel.selectDiscoverSubTab(it) },
+                followedStudioKeys = followedStudioKeys,
+                activeStudioFilterKey = activeStudioFilterKey,
+                studioNewsState = studioNewsState,
+                bookmarkedGames = bookmarkedGames,
+                onSelectStudioFilter = { viewModel.selectStudioFilter(it) },
+                onToggleFollowStudio = { viewModel.toggleFollowStudio(it) },
+                onRefreshStudioNews = { viewModel.refreshStudioNews(forceRefresh = true) },
+                onOpenNewsArticle = { article -> viewModel.openNewsArticle(article) }
             )
 
             AppTab.SEARCH -> SearchScreen(
@@ -550,6 +660,52 @@ private fun TabContent(
                 onGameClick = { viewModel.openGame(it) },
                 onDeleteHistoryItem = { viewModel.deleteSearchHistoryItem(it) },
                 onClearHistory = { viewModel.clearSearchHistory() }
+            )
+
+            AppTab.COMMUNITY -> CommunityScreen(
+                feedState = communityFeedState,
+                selectedFilter = communityFilter,
+                currentUserId = viewModel.currentUserId,
+                isAdmin = viewModel.isCommunityAdmin,
+                isPublishing = isPublishingPost,
+                publishError = communityPublishError,
+                activeCommentsPost = activeCommentsPost,
+                comments = communityComments,
+                isCommentsLoading = isCommentsLoading,
+                isSendingComment = isSendingComment,
+                onSelectFilter = { viewModel.selectCommunityFilter(it) },
+                onCreatePost = { gameTag, postType, rating, text, imageBase64, clipUrl ->
+                    viewModel.createCommunityPost(
+                        gameTag = gameTag,
+                        postType = postType,
+                        rating = rating,
+                        text = text,
+                        imageBase64 = imageBase64,
+                        clipUrl = clipUrl
+                    )
+                },
+                onUpdatePost = { postId, gameTag, postType, rating, text, imageBase64, clipUrl ->
+                    viewModel.updateCommunityPost(
+                        postId = postId,
+                        gameTag = gameTag,
+                        postType = postType,
+                        rating = rating,
+                        text = text,
+                        imageBase64 = imageBase64,
+                        clipUrl = clipUrl
+                    )
+                },
+                onClearPublishError = { viewModel.clearCommunityPublishError() },
+                onToggleLike = { postId -> viewModel.togglePostLike(postId) },
+                onOpenComments = { post -> viewModel.openComments(post) },
+                onCloseComments = { viewModel.closeComments() },
+                onSendComment = { text -> viewModel.sendComment(text) },
+                onDeletePost = { postId -> viewModel.deleteCommunityPost(postId) },
+                onDeleteComment = { postId, commentId ->
+                    viewModel.deleteCommunityComment(postId, commentId)
+                },
+                onGameTagClick = { tag -> viewModel.openGame(tag) },
+                onRetryFeed = { viewModel.observeCommunityFeed() }
             )
 
             AppTab.SAVED -> SavedScreen(
@@ -599,6 +755,7 @@ private fun TabContent(
                 offlineGuideCount = offlineGuideCount,
                 isCheckingForUpdates = isCheckingForUpdates,
                 onCheckForUpdates = { viewModel.checkForUpdates(isManual = true) },
+                appearance = appearance,
                 onSignOut = onSignOut
             )
         }

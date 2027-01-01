@@ -13,6 +13,14 @@ val DarkTextPrimary = Color(0xFFF2F4F7)
 val DarkTextSecondary = Color(0xFF949BA8)
 val DarkTextTertiary = Color(0xFF666E7C)
 
+// AMOLED Pitch Black Palette — True #000000 OLED Surface
+val AmoledBackground = Color(0xFF000000)
+val AmoledSurface = Color(0xFF090B0E)
+val AmoledSurfaceElevated = Color(0xFF111419)
+val AmoledSurfaceHighest = Color(0xFF1A1E26)
+val AmoledOutline = Color(0xFF232833)
+val AmoledOutlineSubtle = Color(0xFF151921)
+
 val DarkPrimary = Color(0xFFB8F35B)
 val DarkOnPrimary = Color(0xFF0E1405)
 val DarkPrimaryContainer = Color(0xFF253310)
@@ -62,3 +70,10 @@ val ScoreLowBgLight = Color(0xFFFBDADB)
 
 val ErrorDark = Color(0xFFFF8A80)
 val ErrorLight = Color(0xFFB3261E)
+
+// Glowing Gold PRO Badge
+val ProGoldStart = Color(0xFFFFE066)
+val ProGoldEnd = Color(0xFFFFB300)
+val ProGoldGlow = Color(0xFFFFC107)
+val ProGoldText = Color(0xFF2B1A00)
+

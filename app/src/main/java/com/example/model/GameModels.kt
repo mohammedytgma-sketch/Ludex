@@ -169,6 +169,7 @@ sealed interface RecommendationsUiState {
 enum class AppTab {
     DISCOVER,
     SEARCH,
+    COMMUNITY,
     SAVED,
     PROFILE
 }

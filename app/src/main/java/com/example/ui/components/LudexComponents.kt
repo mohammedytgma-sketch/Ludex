@@ -97,9 +97,9 @@ import com.example.model.GameSentiment
 import com.example.model.GameSummary
 import com.example.model.ReviewType
 import com.example.ui.theme.AccentTheme
+import com.example.ui.theme.CardDensity
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LudexThemeExtras
-import com.example.ui.theme.ThemeMode
 
 val LocalArtworkUrls = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 val LocalRequestArtwork = staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -430,6 +430,87 @@ fun GameSummaryCard(
     onRemoveBookmark: (() -> Unit)? = null
 ) {
     val ext = LudexThemeExtras.colors
+    val cardDensity = LudexThemeExtras.appearance.cardDensity
+    if (cardDensity == CardDensity.COMPACT) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick)
+                .testTag("game_card_${game.id}"),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, ext.hairlineBorder)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GameCoverArtwork(
+                    title = game.title,
+                    cornerRadius = 10.dp,
+                    modifier = Modifier
+                        .width(108.dp)
+                        .height(66.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = game.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${game.developer} · ${game.releaseYear}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ScoreTagPill(score = game.criticScore, prefix = "")
+                        Text(
+                            text = game.primaryGenre.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (onRemoveBookmark != null) {
+                    IconButton(
+                        onClick = onRemoveBookmark,
+                        modifier = Modifier.testTag("remove_bookmark_${game.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (game.isBookmarked) {
+                                Icons.Rounded.Bookmark
+                            } else {
+                                Icons.Outlined.BookmarkBorder
+                            },
+                            contentDescription = stringResource(R.string.saved_remove_cd),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -466,7 +547,7 @@ fun GameSummaryCard(
                                 Icon(
                                     imageVector = Icons.Rounded.OfflinePin,
                                     contentDescription = stringResource(R.string.detail_cached_badge),
-                                    tint = Color(0xFFB8F35B),
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
@@ -1018,386 +1099,3 @@ fun ProHeaderButton(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ThemeSelectorSheet(
-    currentMode: ThemeMode,
-    currentAccent: AccentTheme,
-    isPro: Boolean,
-    displayName: String,
-    onSelectMode: (ThemeMode) -> Unit,
-    onSelectAccent: (AccentTheme) -> Unit,
-    onOpenProModal: () -> Unit,
-    onSignOut: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val ext = LudexThemeExtras.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.theme_sheet_title),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.theme_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Ludex Pro Membership Card
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (isPro) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = BorderStroke(
-                    1.dp,
-                    if (isPro) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else ext.hairlineBorder
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        onDismiss()
-                        onOpenProModal()
-                    }
-                    .testTag("settings_upgrade_pro_button")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WorkspacePremium,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isPro) {
-                                stringResource(R.string.pro_active_label)
-                            } else {
-                                stringResource(R.string.pro_upgrade_cta)
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (isPro) {
-                                "Unlimited saves, lore & AI picks unlocked"
-                            } else {
-                                "Unlimited saves, lore guides, AI picks & themes"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isPro) {
-                            MaterialTheme.colorScheme.surface
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        }
-                    ) {
-                        Text(
-                            text = if (isPro) {
-                                stringResource(R.string.pro_manage_cta)
-                            } else {
-                                stringResource(R.string.pro_badge_label)
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isPro) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onPrimary
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            ThemeOptionRow(
-                label = stringResource(R.string.theme_dark),
-                icon = Icons.Outlined.DarkMode,
-                selected = currentMode == ThemeMode.DARK,
-                testTag = "theme_option_dark",
-                onClick = {
-                    onSelectMode(ThemeMode.DARK)
-                    onDismiss()
-                }
-            )
-            HorizontalDivider(color = ext.subtleDivider)
-            ThemeOptionRow(
-                label = stringResource(R.string.theme_light),
-                icon = Icons.Outlined.LightMode,
-                selected = currentMode == ThemeMode.LIGHT,
-                testTag = "theme_option_light",
-                onClick = {
-                    onSelectMode(ThemeMode.LIGHT)
-                    onDismiss()
-                }
-            )
-            HorizontalDivider(color = ext.subtleDivider)
-            ThemeOptionRow(
-                label = stringResource(R.string.theme_system),
-                icon = Icons.Outlined.SettingsBrightness,
-                selected = currentMode == ThemeMode.SYSTEM,
-                testTag = "theme_option_system",
-                onClick = {
-                    onSelectMode(ThemeMode.SYSTEM)
-                    onDismiss()
-                }
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-            HorizontalDivider(color = ext.hairlineBorder)
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Custom Accent Palettes (1 Free + 3 Pro)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.pro_accent_section_title).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ext.mutedText
-                )
-                if (!isPro) {
-                    Text(
-                        text = "PRO UNLOCKS ALL",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                AccentTheme.entries.forEach { accent ->
-                    val locked = accent.isProOnly && !isPro
-                    val effectiveSelected = if (isPro) {
-                        currentAccent == accent
-                    } else {
-                        accent == AccentTheme.LIME
-                    }
-                    val swatchColor = if (ext.isDark) accent.darkPrimary else accent.lightPrimary
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (effectiveSelected) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        border = BorderStroke(
-                            width = if (effectiveSelected) 1.5.dp else 1.dp,
-                            color = if (effectiveSelected) swatchColor else ext.hairlineBorder
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(56.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                if (locked) {
-                                    onDismiss()
-                                }
-                                onSelectAccent(accent)
-                            }
-                            .testTag("accent_swatch_${accent.name.lowercase()}")
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (locked) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lock,
-                                        contentDescription = "Pro palette",
-                                        tint = Color(0xFF0B0D10),
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                } else if (effectiveSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = if (ext.isDark) accent.darkOnPrimary else accent.lightOnPrimary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = accent.displayName.substringAfter(" "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(color = ext.hairlineBorder)
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = stringResource(R.string.account_section_title).uppercase(),
-                style = MaterialTheme.typography.labelMedium,
-                color = ext.mutedText
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CloudDone,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column {
-                        Text(
-                            text = displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(R.string.account_synced_badge),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, LudexThemeExtras.colors.hairlineBorder),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            onDismiss()
-                            onSignOut()
-                        }
-                        .testTag("sign_out_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.account_sign_out),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeOptionRow(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 14.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
-        if (selected) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
-}

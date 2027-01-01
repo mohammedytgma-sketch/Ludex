@@ -329,3 +329,238 @@ test("AppConfig/version: signed-in users can read only; unauth, list, and writes
   await assertFails(aliceDb.collection("app_config").doc("version").delete());
 });
 
+test("CommunityPosts & Comments: create, like toggle, comment, author/admin delete, and spoofing denied", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_uid", {
+    email: "mohammedytgma@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const fakeAdminDb = testEnv.authenticatedContext("fake_admin", {
+    email: "mohammedytgma@gmail.com",
+    email_verified: false,
+  }).firestore();
+
+  const now = new Date(Date.now() - 2000);
+  const postPayload = {
+    authorId: ALICE_UID,
+    authorName: "Alice",
+    authorIsPro: true,
+    gameTag: "Elden Ring",
+    postType: "Review",
+    rating: 5,
+    text: "Masterpiece boss design and atmosphere.",
+    likeCount: 0,
+    commentCount: 0,
+    likedBy: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Unauthenticated denied
+  await assertFails(unauthDb.collection("community_posts").get());
+  await assertFails(unauthDb.collection("community_posts").doc("post-1").set(postPayload));
+
+  // Alice creates valid post
+  await assertSucceeds(aliceDb.collection("community_posts").doc("post-1").set(postPayload));
+
+  // Reject text > 400 chars or spoofing authorId or non-zero likeCount
+  await assertFails(
+    aliceDb.collection("community_posts").doc("post-bad-len").set({
+      ...postPayload,
+      text: "A".repeat(401),
+    })
+  );
+  await assertFails(
+    bobDb.collection("community_posts").doc("post-spoof").set({
+      ...postPayload,
+      authorId: ALICE_UID,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("community_posts").doc("post-bad-like").set({
+      ...postPayload,
+      likeCount: 10,
+    })
+  );
+
+  // Bob can read feed and toggle his own like atomically
+  await assertSucceeds(bobDb.collection("community_posts").orderBy("createdAt", "desc").get());
+  await assertSucceeds(
+    bobDb.collection("community_posts").doc("post-1").update({
+      likedBy: [BOB_UID],
+      likeCount: 1,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject inflating likeCount or liking on behalf of another user
+  await assertFails(
+    bobDb.collection("community_posts").doc("post-1").update({
+      likedBy: [BOB_UID, ALICE_UID],
+      likeCount: 2,
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  await assertFails(
+    bobDb.collection("community_posts").doc("post-1").update({
+      likeCount: 99,
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // Reject Bob deleting Alice's post and unverified admin deleting it
+  await assertFails(bobDb.collection("community_posts").doc("post-1").delete());
+  await assertFails(fakeAdminDb.collection("community_posts").doc("post-1").delete());
+
+  // Bob adds a comment and increments commentCount
+  const commentPayload = {
+    postId: "post-1",
+    authorId: BOB_UID,
+    authorName: "Bob",
+    authorIsPro: false,
+    text: "Agreed, Margit taught me patience!",
+    createdAt: new Date(Date.now() - 800),
+    updatedAt: new Date(Date.now() - 800),
+  };
+  await assertSucceeds(
+    bobDb.collection("community_posts").doc("post-1").collection("comments").doc("c-1").set(commentPayload)
+  );
+  await assertSucceeds(
+    bobDb.collection("community_posts").doc("post-1").update({
+      commentCount: 1,
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+
+  // Alice cannot delete Bob's comment; verified admin CAN delete Bob's comment and Alice's post
+  await assertFails(
+    aliceDb.collection("community_posts").doc("post-1").collection("comments").doc("c-1").delete()
+  );
+  await assertSucceeds(
+    adminDb.collection("community_posts").doc("post-1").collection("comments").doc("c-1").delete()
+  );
+  await assertSucceeds(adminDb.collection("community_posts").doc("post-1").delete());
+});
+
+test("CommunityPosts Edit & Media: author can edit text/media; non-author, unsafe clipUrl, and oversized image denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, {
+    email: "alice@example.com",
+    email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, {
+    email: "bob@example.com",
+    email_verified: true,
+  }).firestore();
+
+  const now = new Date(Date.now() - 2000);
+  const sampleB64 = Buffer.from("fake-jpeg-bytes").toString("base64");
+
+  // Alice creates a post with compressed JPEG base64 and HTTPS YouTube Shorts link
+  await assertSucceeds(
+    aliceDb.collection("community_posts").doc("post-media").set({
+      authorId: ALICE_UID,
+      authorName: "Alice",
+      authorIsPro: true,
+      gameTag: "Rocket League",
+      postType: "Tip",
+      rating: 4,
+      text: "Check out this aerial redirect clip!",
+      imageBase64: sampleB64,
+      clipUrl: "https://youtube.com/shorts/dQw4w9WgXcQ",
+      likeCount: 0,
+      commentCount: 0,
+      likedBy: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject unsafe non-HTTPS clipUrl
+  await assertFails(
+    aliceDb.collection("community_posts").doc("post-bad-url").set({
+      authorId: ALICE_UID,
+      authorName: "Alice",
+      authorIsPro: false,
+      gameTag: "Elden Ring",
+      postType: "Tip",
+      text: "Bad link test",
+      clipUrl: "javascript:alert(1)",
+      likeCount: 0,
+      commentCount: 0,
+      likedBy: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Reject oversized base64 image (> 260,000 chars)
+  await assertFails(
+    aliceDb.collection("community_posts").doc("post-big-img").set({
+      authorId: ALICE_UID,
+      authorName: "Alice",
+      authorIsPro: false,
+      gameTag: "Elden Ring",
+      postType: "Review",
+      text: "Oversized image test",
+      imageBase64: "A".repeat(260001),
+      likeCount: 0,
+      commentCount: 0,
+      likedBy: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Author can edit text, gameTag, rating, clipUrl, imageBase64, and set edited=true
+  await assertSucceeds(
+    aliceDb.collection("community_posts").doc("post-media").update({
+      gameTag: "Elden Ring",
+      postType: "Review",
+      rating: 5,
+      text: "Updated review after beating DLC!",
+      clipUrl: "https://youtu.be/abc123def45",
+      imageBase64: null,
+      edited: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject author trying to tamper with likeCount during an edit
+  await assertFails(
+    aliceDb.collection("community_posts").doc("post-media").update({
+      text: "Sneaky like boost",
+      likeCount: 50,
+      edited: true,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Reject non-author (Bob) editing Alice's post
+  await assertFails(
+    bobDb.collection("community_posts").doc("post-media").update({
+      text: "Hacked by Bob",
+      edited: true,
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // Reject setting clipUrl to http:// during edit
+  await assertFails(
+    aliceDb.collection("community_posts").doc("post-media").update({
+      clipUrl: "http://insecure.example/clip",
+      edited: true,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+
+

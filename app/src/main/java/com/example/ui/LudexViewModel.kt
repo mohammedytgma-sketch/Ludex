@@ -12,8 +12,22 @@ import com.example.data.remote.ApkInstallResult
 import com.example.data.remote.AppUpdateInfo
 import com.example.data.remote.AppUpdateService
 import com.example.data.remote.AppUpdateUiState
+import com.example.data.remote.COMMUNITY_ADMIN_EMAIL
+import com.example.data.remote.CommunityComment
+import com.example.data.remote.CommunityFeedUiState
+import com.example.data.remote.CommunityFilter
+import com.example.data.remote.CommunityPost
+import com.example.data.remote.CommunityPostType
+import com.example.data.remote.DiscoverSubTab
+import com.example.data.remote.FirestoreCommunityRepository
 import com.example.data.remote.GumroadLicenseService
 import com.example.data.remote.LicenseVerificationResult
+import com.example.data.remote.NewsReaderUiState
+import com.example.data.remote.StudioCatalog
+import com.example.data.remote.StudioFollowItem
+import com.example.data.remote.StudioNewsArticle
+import com.example.data.remote.StudioNewsService
+import com.example.data.remote.StudioNewsUiState
 import com.example.data.repository.GameRepository
 import java.io.File
 import com.example.model.AppTab
@@ -36,6 +50,10 @@ import com.example.model.isMobileGame
 import com.example.model.normalizeGameId
 import com.example.ui.components.DefaultCustomLists
 import com.example.ui.theme.AccentTheme
+import com.example.ui.theme.CardDensity
+import com.example.ui.theme.DarkSurfaceStyle
+import com.example.ui.theme.LudexAppearance
+import com.example.ui.theme.TextScaleOption
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -75,6 +93,9 @@ class LudexViewModel(
     val currentUserEmail: String = "",
     val currentUserPhotoUrl: String? = null,
     val isSignedIn: Boolean = true,
+    val currentUserId: String = "",
+    private val communityRepository: FirestoreCommunityRepository? = null,
+    private val studioNewsService: StudioNewsService? = null,
     private val gumroadLicenseService: GumroadLicenseService = GumroadLicenseService(),
     private val appUpdateService: AppUpdateService = AppUpdateService(),
     private val onClearImageCache: () -> Unit = {}
@@ -85,6 +106,35 @@ class LudexViewModel(
 
     val selectedAccentTheme: StateFlow<AccentTheme> = themePreferences.accentTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AccentTheme.LIME)
+
+    private val _previewCustomAccent = MutableStateFlow<Pair<Float, Float>?>(null)
+
+    val appearance: StateFlow<LudexAppearance> = kotlinx.coroutines.flow.combine(
+        themePreferences.darkSurfaceStyle,
+        themePreferences.cardDensity,
+        themePreferences.textScale,
+        themePreferences.customAccentHue,
+        themePreferences.customAccentSaturation
+    ) { surface, density, textScale, hue, sat ->
+        LudexAppearance(
+            darkSurfaceStyle = surface,
+            cardDensity = density,
+            textScale = textScale,
+            customAccentHue = hue,
+            customAccentSaturation = sat
+        )
+    }.let { base ->
+        kotlinx.coroutines.flow.combine(base, _previewCustomAccent) { prefs, preview ->
+            if (preview != null) {
+                prefs.copy(
+                    customAccentHue = preview.first.coerceIn(0f, 360f),
+                    customAccentSaturation = preview.second.coerceIn(0.2f, 1f)
+                )
+            } else {
+                prefs
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, LudexAppearance())
 
     val isPro: StateFlow<Boolean> = themePreferences.isProCached
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -116,6 +166,56 @@ class LudexViewModel(
 
     private val _updateMessage = MutableStateFlow<String?>(null)
     val updateMessage: StateFlow<String?> = _updateMessage.asStateFlow()
+
+    val isCommunityAdmin: Boolean
+        get() = currentUserEmail.trim().equals(COMMUNITY_ADMIN_EMAIL, ignoreCase = true)
+
+    private val _communityFeedState =
+        MutableStateFlow<CommunityFeedUiState>(CommunityFeedUiState.Loading)
+    val communityFeedState: StateFlow<CommunityFeedUiState> = _communityFeedState.asStateFlow()
+
+    private val _communityFilter = MutableStateFlow(CommunityFilter.ALL)
+    val communityFilter: StateFlow<CommunityFilter> = _communityFilter.asStateFlow()
+
+    private val _isPublishingPost = MutableStateFlow(false)
+    val isPublishingPost: StateFlow<Boolean> = _isPublishingPost.asStateFlow()
+
+    private val _communityPublishError = MutableStateFlow<String?>(null)
+    val communityPublishError: StateFlow<String?> = _communityPublishError.asStateFlow()
+
+    private val _activeCommentsPost = MutableStateFlow<CommunityPost?>(null)
+    val activeCommentsPost: StateFlow<CommunityPost?> = _activeCommentsPost.asStateFlow()
+
+    private val _communityComments = MutableStateFlow<List<CommunityComment>>(emptyList())
+    val communityComments: StateFlow<List<CommunityComment>> = _communityComments.asStateFlow()
+
+    private val _isCommentsLoading = MutableStateFlow(false)
+    val isCommentsLoading: StateFlow<Boolean> = _isCommentsLoading.asStateFlow()
+
+    private val _isSendingComment = MutableStateFlow(false)
+    val isSendingComment: StateFlow<Boolean> = _isSendingComment.asStateFlow()
+
+    private val _discoverSubTab = MutableStateFlow(DiscoverSubTab.EXPLORE_GAMES)
+    val discoverSubTab: StateFlow<DiscoverSubTab> = _discoverSubTab.asStateFlow()
+
+    val followedStudioKeys: StateFlow<Set<String>> = themePreferences.followedStudioKeys
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            ThemePreferences.DEFAULT_FOLLOWED_STUDIOS
+        )
+
+    private val _activeStudioFilterKey = MutableStateFlow<String?>(null)
+    val activeStudioFilterKey: StateFlow<String?> = _activeStudioFilterKey.asStateFlow()
+
+    private val _studioNewsState = MutableStateFlow<StudioNewsUiState>(StudioNewsUiState.Idle)
+    val studioNewsState: StateFlow<StudioNewsUiState> = _studioNewsState.asStateFlow()
+
+    private val _selectedNewsArticle = MutableStateFlow<StudioNewsArticle?>(null)
+    val selectedNewsArticle: StateFlow<StudioNewsArticle?> = _selectedNewsArticle.asStateFlow()
+
+    private val _newsReaderState = MutableStateFlow<NewsReaderUiState>(NewsReaderUiState.Idle)
+    val newsReaderState: StateFlow<NewsReaderUiState> = _newsReaderState.asStateFlow()
 
     private val _deepDiveState = MutableStateFlow<DeepDiveUiState>(DeepDiveUiState.Idle)
     val deepDiveState: StateFlow<DeepDiveUiState> = _deepDiveState.asStateFlow()
@@ -290,12 +390,17 @@ class LudexViewModel(
     private var recJob: Job? = null
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var communityFeedJob: Job? = null
+    private var communityCommentsJob: Job? = null
+    private var studioNewsJob: Job? = null
+    private var newsReaderJob: Job? = null
 
     init {
         viewModelScope.launch {
             val localTheme = themePreferences.themeMode.first()
             val localAccent = themePreferences.accentTheme.first()
-            repository.ensureCloudProfile(localTheme, localAccent)
+            val cloudSafeAccent = if (localAccent.isCloudSynced) localAccent else AccentTheme.LIME
+            repository.ensureCloudProfile(localTheme, cloudSafeAccent)
                 .onFailure { error ->
                     _syncError.value = error.localizedMessage ?: "Failed to initialize cloud profile."
                 }
@@ -316,9 +421,13 @@ class LudexViewModel(
                             themePreferences.setThemeMode(mode)
                         }
                     }
-                    AccentTheme.entries.firstOrNull { it.name == profile.accentTheme }?.let { accent ->
-                        if (accent != selectedAccentTheme.value) {
-                            themePreferences.setAccentTheme(accent)
+                    // Keep locally persisted new palettes / CUSTOM HSV color authoritative on this device
+                    val currentLocalAccent = themePreferences.accentTheme.first()
+                    if (currentLocalAccent.isCloudSynced) {
+                        AccentTheme.entries.firstOrNull { it.name == profile.accentTheme }?.let { accent ->
+                            if (accent != currentLocalAccent) {
+                                themePreferences.setAccentTheme(accent)
+                            }
                         }
                     }
                     if (profile.isPro != isPro.value && !_isUpdatingPro.value) {
@@ -366,6 +475,342 @@ class LudexViewModel(
         viewModelScope.launch {
             delay(900)
             checkForUpdates(isManual = false)
+        }
+        observeCommunityFeed()
+    }
+
+    fun selectDiscoverSubTab(tab: DiscoverSubTab) {
+        _discoverSubTab.value = tab
+        if (tab == DiscoverSubTab.STUDIO_NEWS && _studioNewsState.value is StudioNewsUiState.Idle) {
+            refreshStudioNews(forceRefresh = false)
+        }
+    }
+
+    fun selectStudioFilter(key: String?) {
+        _activeStudioFilterKey.value = key
+    }
+
+    fun toggleFollowStudio(item: StudioFollowItem) {
+        viewModelScope.launch {
+            val current = followedStudioKeys.value.toMutableSet()
+            val removing = item.key in current
+            if (removing) {
+                current.remove(item.key)
+                if (_activeStudioFilterKey.value == item.key) {
+                    _activeStudioFilterKey.value = null
+                }
+            } else {
+                if (!isPro.value && current.size >= SubscriptionConfig.FREE_STUDIO_FOLLOW_LIMIT) {
+                    openPaywall(
+                        "Free plans can follow up to ${SubscriptionConfig.FREE_STUDIO_FOLLOW_LIMIT} studios or games. Upgrade to Ludex Pro for unlimited follows."
+                    )
+                    return@launch
+                }
+                current.add(item.key)
+            }
+            themePreferences.setFollowedStudioKeys(current)
+            refreshStudioNews(forceRefresh = false, keysOverride = current)
+        }
+    }
+
+    fun refreshStudioNews(
+        forceRefresh: Boolean = true,
+        keysOverride: Set<String>? = null
+    ) {
+        val service = studioNewsService
+        if (service == null) {
+            _studioNewsState.value = StudioNewsUiState.Error("Studio news is unavailable right now.")
+            return
+        }
+        val activeKeys = keysOverride ?: followedStudioKeys.value
+        val followedItems = StudioCatalog.resolveFollowItems(activeKeys)
+
+        studioNewsJob?.cancel()
+        studioNewsJob = viewModelScope.launch {
+            if (followedItems.isEmpty()) {
+                _studioNewsState.value = StudioNewsUiState.Success(
+                    articles = emptyList(),
+                    lastUpdatedMillis = System.currentTimeMillis(),
+                    isFromCache = false
+                )
+                return@launch
+            }
+
+            if (!forceRefresh) {
+                service.loadCachedIfFresh(activeKeys)?.let { cached ->
+                    _studioNewsState.value = StudioNewsUiState.Success(
+                        articles = cached.articles,
+                        lastUpdatedMillis = cached.cachedAtMillis,
+                        isFromCache = true
+                    )
+                    return@launch
+                }
+            }
+
+            val current = _studioNewsState.value
+            if (current is StudioNewsUiState.Success && current.articles.isNotEmpty()) {
+                _studioNewsState.value = current.copy(isRefreshing = true, warningMessage = null)
+            } else {
+                _studioNewsState.value = StudioNewsUiState.Loading
+            }
+
+            val result = service.fetchNewsForFollowed(
+                followedItems = followedItems,
+                forceRefresh = forceRefresh
+            )
+            result.onSuccess { fetched ->
+                _studioNewsState.value = StudioNewsUiState.Success(
+                    articles = fetched.articles,
+                    lastUpdatedMillis = fetched.cachedAtMillis,
+                    isFromCache = fetched.isFromCache
+                )
+            }.onFailure { err ->
+                val message = err.localizedMessage ?: "Could not load studio news."
+                if (current is StudioNewsUiState.Success && current.articles.isNotEmpty()) {
+                    _studioNewsState.value = current.copy(
+                        isRefreshing = false,
+                        warningMessage = message
+                    )
+                } else {
+                    _studioNewsState.value = StudioNewsUiState.Error(message)
+                }
+            }
+        }
+    }
+
+    fun openNewsArticle(article: StudioNewsArticle) {
+        _selectedNewsArticle.value = article
+        newsReaderJob?.cancel()
+        val service = studioNewsService
+        if (service == null) {
+            _newsReaderState.value = NewsReaderUiState.Error("Article reader is unavailable right now.")
+            return
+        }
+        _newsReaderState.value = NewsReaderUiState.Loading
+        newsReaderJob = viewModelScope.launch {
+            val result = service.fetchArticleReaderContent(article)
+            result.onSuccess { content ->
+                _newsReaderState.value = NewsReaderUiState.Success(content)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _newsReaderState.value = NewsReaderUiState.Error(
+                    err.localizedMessage ?: "Could not load full article."
+                )
+            }
+        }
+    }
+
+    fun retryNewsArticle() {
+        val current = _selectedNewsArticle.value ?: return
+        openNewsArticle(current)
+    }
+
+    fun closeNewsArticle() {
+        newsReaderJob?.cancel()
+        newsReaderJob = null
+        _selectedNewsArticle.value = null
+        _newsReaderState.value = NewsReaderUiState.Idle
+    }
+
+    fun observeCommunityFeed() {
+        val repo = communityRepository
+        if (repo == null) {
+            _communityFeedState.value = CommunityFeedUiState.Error("Community is unavailable right now.")
+            return
+        }
+        communityFeedJob?.cancel()
+        communityFeedJob = viewModelScope.launch {
+            _communityFeedState.value = CommunityFeedUiState.Loading
+            repo.observePosts()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val detail = when {
+                        firestoreError != null ->
+                            "[${firestoreError.code.name}] ${firestoreError.message ?: "Failed to load community feed."}"
+                        else -> error.localizedMessage ?: "Failed to load community feed."
+                    }
+                    Log.w(TAG, "Community feed listener failed: $detail", error)
+                    _communityFeedState.value = CommunityFeedUiState.Error(detail)
+                }
+                .collect { posts ->
+                    _communityFeedState.value = CommunityFeedUiState.Success(posts)
+                    val openPostId = _activeCommentsPost.value?.id
+                    if (openPostId != null) {
+                        val updated = posts.firstOrNull { it.id == openPostId }
+                        if (updated != null) {
+                            _activeCommentsPost.value = updated
+                        }
+                    }
+                }
+        }
+    }
+
+    fun selectCommunityFilter(filter: CommunityFilter) {
+        _communityFilter.value = filter
+    }
+
+    fun clearCommunityPublishError() {
+        _communityPublishError.value = null
+    }
+
+    fun createCommunityPost(
+        gameTag: String,
+        postType: CommunityPostType,
+        rating: Int?,
+        text: String,
+        imageBase64: String? = null,
+        clipUrl: String? = null
+    ) {
+        val repo = communityRepository ?: return
+        if (_isPublishingPost.value) return
+        viewModelScope.launch {
+            _isPublishingPost.value = true
+            _communityPublishError.value = null
+            val result = repo.createPost(
+                authorName = currentUserDisplayName,
+                authorPhotoUrl = currentUserPhotoUrl,
+                authorIsPro = isPro.value,
+                gameTag = gameTag,
+                postType = postType,
+                rating = rating,
+                text = text,
+                imageBase64 = imageBase64,
+                clipUrl = clipUrl
+            )
+            _isPublishingPost.value = false
+            result.onSuccess {
+                _updateMessage.value = "Post published!"
+            }.onFailure { error ->
+                val message = error.localizedMessage ?: "Failed to publish post."
+                _communityPublishError.value = message
+                _updateMessage.value = "Could not publish post: $message"
+            }
+        }
+    }
+
+    fun updateCommunityPost(
+        postId: String,
+        gameTag: String,
+        postType: CommunityPostType,
+        rating: Int?,
+        text: String,
+        imageBase64: String? = null,
+        clipUrl: String? = null
+    ) {
+        val repo = communityRepository ?: return
+        if (_isPublishingPost.value) return
+        viewModelScope.launch {
+            _isPublishingPost.value = true
+            _communityPublishError.value = null
+            val result = repo.updatePost(
+                postId = postId,
+                gameTag = gameTag,
+                postType = postType,
+                rating = rating,
+                text = text,
+                imageBase64 = imageBase64,
+                clipUrl = clipUrl
+            )
+            _isPublishingPost.value = false
+            result.onSuccess {
+                _updateMessage.value = "Post updated!"
+            }.onFailure { error ->
+                val message = error.localizedMessage ?: "Failed to update post."
+                _communityPublishError.value = message
+                _updateMessage.value = "Could not update post: $message"
+            }
+        }
+    }
+
+    fun togglePostLike(postId: String) {
+        val repo = communityRepository ?: return
+        viewModelScope.launch {
+            repo.toggleLike(postId).onFailure { error ->
+                _syncError.value = error.localizedMessage ?: "Could not update like."
+            }
+        }
+    }
+
+    fun openComments(post: CommunityPost) {
+        val repo = communityRepository ?: return
+        _activeCommentsPost.value = post
+        _communityComments.value = emptyList()
+        _isCommentsLoading.value = true
+        communityCommentsJob?.cancel()
+        communityCommentsJob = viewModelScope.launch {
+            repo.observeComments(post.id)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    _isCommentsLoading.value = false
+                    _syncError.value = firestoreError?.message ?: error.localizedMessage ?: "Failed to load comments."
+                }
+                .collect { comments ->
+                    _communityComments.value = comments
+                    _isCommentsLoading.value = false
+                }
+        }
+    }
+
+    fun closeComments() {
+        communityCommentsJob?.cancel()
+        communityCommentsJob = null
+        _activeCommentsPost.value = null
+        _communityComments.value = emptyList()
+        _isCommentsLoading.value = false
+    }
+
+    fun sendComment(text: String) {
+        val repo = communityRepository ?: return
+        val post = _activeCommentsPost.value ?: return
+        if (_isSendingComment.value) return
+        viewModelScope.launch {
+            _isSendingComment.value = true
+            val result = repo.addComment(
+                postId = post.id,
+                authorName = currentUserDisplayName,
+                authorPhotoUrl = currentUserPhotoUrl,
+                authorIsPro = isPro.value,
+                text = text
+            )
+            _isSendingComment.value = false
+            result.onFailure { error ->
+                _syncError.value = error.localizedMessage ?: "Could not post comment."
+            }
+        }
+    }
+
+    fun deleteCommunityPost(postId: String) {
+        val repo = communityRepository ?: return
+        viewModelScope.launch {
+            repo.deletePost(postId)
+                .onSuccess {
+                    if (_activeCommentsPost.value?.id == postId) {
+                        closeComments()
+                    }
+                    _updateMessage.value = "Post deleted."
+                }
+                .onFailure { error ->
+                    _syncError.value = error.localizedMessage ?: "Could not delete post."
+                }
+        }
+    }
+
+    fun deleteCommunityComment(postId: String, commentId: String) {
+        val repo = communityRepository ?: return
+        viewModelScope.launch {
+            repo.deleteComment(postId, commentId)
+                .onSuccess {
+                    _updateMessage.value = "Comment deleted."
+                }
+                .onFailure { error ->
+                    _syncError.value = error.localizedMessage ?: "Could not delete comment."
+                }
         }
     }
 
@@ -688,9 +1133,47 @@ class LudexViewModel(
         }
         viewModelScope.launch {
             themePreferences.setAccentTheme(accent)
-            repository.updateCloudAccentTheme(accent).onFailure { error ->
-                _syncError.value = error.localizedMessage ?: "Could not sync accent palette."
+            if (accent.isCloudSynced) {
+                repository.updateCloudAccentTheme(accent).onFailure { error ->
+                    _syncError.value = error.localizedMessage ?: "Could not sync accent palette."
+                }
             }
+        }
+    }
+
+    fun previewCustomAccent(hue: Float, saturation: Float) {
+        if (!isPro.value) return
+        _previewCustomAccent.value = hue.coerceIn(0f, 360f) to saturation.coerceIn(0.2f, 1f)
+    }
+
+    fun commitCustomAccent(hue: Float, saturation: Float) {
+        if (!isPro.value) {
+            openPaywall("The custom color picker is included with Ludex Pro.")
+            return
+        }
+        val safeHue = hue.coerceIn(0f, 360f)
+        val safeSat = saturation.coerceIn(0.2f, 1f)
+        viewModelScope.launch {
+            themePreferences.setCustomAccentColor(safeHue, safeSat)
+            _previewCustomAccent.value = null
+        }
+    }
+
+    fun setDarkSurfaceStyle(style: DarkSurfaceStyle) {
+        viewModelScope.launch {
+            themePreferences.setDarkSurfaceStyle(style)
+        }
+    }
+
+    fun setCardDensity(density: CardDensity) {
+        viewModelScope.launch {
+            themePreferences.setCardDensity(density)
+        }
+    }
+
+    fun setTextScale(scale: TextScaleOption) {
+        viewModelScope.launch {
+            themePreferences.setTextScale(scale)
         }
     }
 
@@ -1670,6 +2153,9 @@ class LudexViewModel(
         private val currentUserDisplayName: String,
         private val currentUserEmail: String = "",
         private val currentUserPhotoUrl: String? = null,
+        private val currentUserId: String = "",
+        private val communityRepository: FirestoreCommunityRepository? = null,
+        private val studioNewsService: StudioNewsService? = null,
         private val isSignedIn: Boolean = true,
         private val onClearImageCache: () -> Unit = {}
     ) : ViewModelProvider.Factory {
@@ -1682,6 +2168,9 @@ class LudexViewModel(
                     currentUserDisplayName = currentUserDisplayName,
                     currentUserEmail = currentUserEmail,
                     currentUserPhotoUrl = currentUserPhotoUrl,
+                    currentUserId = currentUserId,
+                    communityRepository = communityRepository,
+                    studioNewsService = studioNewsService,
                     isSignedIn = isSignedIn,
                     onClearImageCache = onClearImageCache
                 ) as T

@@ -26,7 +26,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +62,11 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
 import com.example.data.CuratedCatalog
+import com.example.data.remote.DiscoverSubTab
+import com.example.data.remote.StudioCatalog
+import com.example.data.remote.StudioFollowItem
+import com.example.data.remote.StudioNewsArticle
+import com.example.data.remote.StudioNewsUiState
 import com.example.model.GameSummary
 import com.example.model.PlatformFilter
 import com.example.model.RecommendationsUiState
@@ -62,6 +74,8 @@ import com.example.model.SearchSortOption
 import com.example.model.applyGenreAndSort
 import com.example.model.isMobileGame
 import com.example.model.normalizeGameId
+import com.example.ui.components.DiscoverTopSwitcher
+import com.example.ui.components.FollowStudiosSheet
 import com.example.ui.components.GameCoverArtwork
 import com.example.ui.components.GameSummaryCard
 import com.example.ui.components.PillTag
@@ -71,6 +85,9 @@ import com.example.ui.components.ProHeaderButton
 import com.example.ui.components.ProRecommendationsSection
 import com.example.ui.components.ScoreTagPill
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.StudioFollowingChipBar
+import com.example.ui.components.StudioNewsArticleCard
+import com.example.ui.components.StudioNewsHeaderRow
 import com.example.ui.theme.LudexThemeExtras
 
 @Composable
@@ -94,9 +111,23 @@ fun DiscoverScreen(
     hasMore: Boolean = true,
     loadMoreError: String? = null,
     onShowMoreClick: () -> Unit = {},
+    discoverSubTab: DiscoverSubTab = DiscoverSubTab.EXPLORE_GAMES,
+    onSelectSubTab: (DiscoverSubTab) -> Unit = {},
+    followedStudioKeys: Set<String> = emptySet(),
+    activeStudioFilterKey: String? = null,
+    studioNewsState: StudioNewsUiState = StudioNewsUiState.Idle,
+    bookmarkedGames: List<GameSummary> = emptyList(),
+    onSelectStudioFilter: (String?) -> Unit = {},
+    onToggleFollowStudio: (StudioFollowItem) -> Unit = {},
+    onRefreshStudioNews: () -> Unit = {},
+    onOpenNewsArticle: (StudioNewsArticle) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LudexThemeExtras.colors
+    var showFollowSheet by remember { mutableStateOf(false) }
+    val followedItems = remember(followedStudioKeys) {
+        StudioCatalog.resolveFollowItems(followedStudioKeys)
+    }
     val filteredRecent = when (platformFilter) {
         PlatformFilter.ALL -> recentGames
         PlatformFilter.PC_CONSOLE -> recentGames.filter { !it.isMobileGame() }
@@ -196,16 +227,215 @@ fun DiscoverScreen(
                         }
                     }
 
-                    // Editorial Hero Banner with generated artwork
-                    HeroBannerCard(onSearchClick = onSearchClick)
-                    Spacer(modifier = Modifier.height(14.dp))
-                    PlatformFilterBar(
-                        selected = platformFilter,
-                        onSelect = onSelectPlatformFilter,
-                        tagPrefix = "discover_filter"
+                    // Clean top switcher between Explore Games and Studio News
+                    DiscoverTopSwitcher(
+                        selectedTab = discoverSubTab,
+                        onSelectTab = onSelectSubTab
                     )
+
+                    if (discoverSubTab == DiscoverSubTab.EXPLORE_GAMES) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        // Editorial Hero Banner with generated artwork
+                        HeroBannerCard(onSearchClick = onSearchClick)
+                        Spacer(modifier = Modifier.height(14.dp))
+                        PlatformFilterBar(
+                            selected = platformFilter,
+                            onSelect = onSelectPlatformFilter,
+                            tagPrefix = "discover_filter"
+                        )
+                    }
                 }
             }
+
+            if (discoverSubTab == DiscoverSubTab.STUDIO_NEWS) {
+                item(key = "studio_following_bar") {
+                    StudioFollowingChipBar(
+                        followedItems = followedItems,
+                        activeFilterKey = activeStudioFilterKey,
+                        isPro = isPro,
+                        onSelectFilterKey = onSelectStudioFilter,
+                        onOpenFollowManager = { showFollowSheet = true }
+                    )
+                }
+
+                item(key = "studio_news_header") {
+                    StudioNewsHeaderRow(
+                        state = studioNewsState,
+                        onRefreshClick = onRefreshStudioNews
+                    )
+                }
+
+                if (followedItems.isEmpty()) {
+                    item(key = "studio_news_empty_follows") {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, ext.hairlineBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 36.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Newspaper,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(40.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.studio_news_empty_follows_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = stringResource(R.string.studio_news_empty_follows_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Button(
+                                    onClick = { showFollowSheet = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("studio_news_empty_follow_cta")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.studio_news_follow_button),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    when (studioNewsState) {
+                        StudioNewsUiState.Idle, StudioNewsUiState.Loading -> {
+                            item(key = "studio_news_loading") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 56.dp, horizontal = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        text = stringResource(R.string.studio_news_loading),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        is StudioNewsUiState.Error -> {
+                            item(key = "studio_news_error") {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = studioNewsState.message,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        Button(
+                                            onClick = onRefreshStudioNews,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text(stringResource(R.string.search_retry))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        is StudioNewsUiState.Success -> {
+                            val filteredArticles = if (activeStudioFilterKey == null) {
+                                studioNewsState.articles
+                            } else {
+                                studioNewsState.articles.filter { it.studioKey == activeStudioFilterKey }
+                            }
+                            if (!studioNewsState.warningMessage.isNullOrBlank()) {
+                                item(key = "studio_news_warning") {
+                                    Text(
+                                        text = studioNewsState.warningMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(horizontal = 20.dp)
+                                    )
+                                }
+                            }
+                            if (filteredArticles.isEmpty()) {
+                                item(key = "studio_news_no_matches") {
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, ext.hairlineBorder),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.studio_news_no_matches_title),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.studio_news_no_matches_body),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(filteredArticles, key = { "news_${it.id}" }) { article ->
+                                    StudioNewsArticleCard(
+                                        article = article,
+                                        onOpenArticle = { onOpenNewsArticle(article) },
+                                        modifier = Modifier.padding(horizontal = 20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
 
             // Recent lookups strip (only if user has already viewed games)
             if (filteredRecent.isNotEmpty()) {
@@ -386,7 +616,19 @@ fun DiscoverScreen(
                     )
                 }
             }
+            } // end EXPLORE_GAMES branch
         }
+    }
+
+    if (showFollowSheet) {
+        FollowStudiosSheet(
+            followedKeys = followedStudioKeys,
+            bookmarkedGames = bookmarkedGames,
+            recentGames = recentGames,
+            isPro = isPro,
+            onToggleFollow = onToggleFollowStudio,
+            onDismiss = { showFollowSheet = false }
+        )
     }
 }
 

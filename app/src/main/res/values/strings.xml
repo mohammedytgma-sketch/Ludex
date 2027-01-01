@@ -4,6 +4,7 @@
     <!-- Navigation -->
     <string name="nav_discover">Discover</string>
     <string name="nav_search">Search</string>
+    <string name="nav_community">Community</string>
     <string name="nav_saved">Saved</string>
     <string name="nav_profile">Profile</string>
 
@@ -13,7 +14,26 @@
     <string name="theme_system">System</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
-    <string name="theme_subtitle">Choose how Ludex looks on your device.</string>
+    <string name="theme_subtitle">Customize Ludex’s colors, OLED surface, density, and reading size.</string>
+    <string name="appearance_dark_surface_title">Dark Surface</string>
+    <string name="appearance_dark_surface_light_hint">Applies in Dark mode</string>
+    <string name="appearance_surface_slate">Ludex Slate</string>
+    <string name="appearance_surface_amoled">AMOLED Pitch Black</string>
+    <string name="appearance_custom_picker_title">Custom Accent Color</string>
+    <string name="appearance_custom_picker_locked_sub">Pick any color with Hue &amp; Saturation sliders.</string>
+    <string name="appearance_hue_label">Hue</string>
+    <string name="appearance_saturation_label">Saturation</string>
+    <string name="appearance_card_layout_title">Card Layout</string>
+    <string name="appearance_card_comfortable">Comfortable</string>
+    <string name="appearance_card_comfortable_sub">Full artwork cards</string>
+    <string name="appearance_card_compact">Compact</string>
+    <string name="appearance_card_compact_sub">Slim horizontal rows</string>
+    <string name="appearance_text_size_title">Text Size</string>
+    <string name="appearance_text_small">Small</string>
+    <string name="appearance_text_default">Default</string>
+    <string name="appearance_text_large">Large</string>
+    <string name="appearance_text_preview">Guides, reviews &amp; articles adjust live.</string>
+    <string name="appearance_customize_cta">Customize look, OLED &amp; text size</string>
 
     <!-- Discover Screen -->
     <string name="discover_eyebrow">GAME ENCYCLOPEDIA</string>
@@ -245,4 +265,95 @@
     <string name="update_dialog_ready_body">Tap Install Update to launch the Android installer.</string>
     <string name="update_permission_needed_toast">Allow “Install unknown apps” for Ludex, then tap Install Update.</string>
     <string name="update_invalid_url_error">Update link is missing or invalid. Please check back later.</string>
+
+    <!-- Community -->
+    <string name="community_title">Community</string>
+    <string name="community_subtitle">Reviews, tips &amp; questions from Ludex players</string>
+    <string name="community_create_post_cd">Create post</string>
+    <string name="community_empty_title">Start the conversation</string>
+    <string name="community_empty_subtitle">Share a quick review, pro tip, or question about any game.</string>
+    <string name="community_empty_cta">Write First Post</string>
+    <string name="community_like_cd">Like post</string>
+    <string name="community_comment_cd">Open comments</string>
+    <string name="community_delete_cd">Delete</string>
+    <string name="community_delete_post_title">Delete post?</string>
+    <string name="community_delete_post_body">This will permanently remove this post from the community feed.</string>
+    <string name="community_delete_comment_title">Delete comment?</string>
+    <string name="community_delete_comment_body">This will permanently remove this comment.</string>
+    <string name="community_delete_confirm">Delete</string>
+    <string name="community_cancel">Cancel</string>
+    <string name="community_create_sheet_title">New Post</string>
+    <string name="community_game_tag_label">Game Tag</string>
+    <string name="community_game_tag_placeholder">e.g. Elden Ring, GTA VI…</string>
+    <string name="community_rating_label">Rating (optional)</string>
+    <string name="community_rating_clear">Clear</string>
+    <string name="community_post_text_label">Your Thoughts</string>
+    <string name="community_post_text_placeholder">Write a review, tip, or question (up to 400 characters)…</string>
+    <string name="community_publish_cta">Publish Post</string>
+    <string name="community_publishing">Publishing…</string>
+    <string name="community_edit_sheet_title">Edit Post</string>
+    <string name="community_save_changes_cta">Save Changes</string>
+    <string name="community_saving_changes">Saving…</string>
+    <string name="community_edit_cd">Edit post</string>
+    <string name="community_edited_label">Edited</string>
+    <string name="community_post_updated_toast">Post updated!</string>
+    <string name="community_add_photo_cta">Add Photo</string>
+    <string name="community_change_photo_cta">Change Photo</string>
+    <string name="community_remove_photo_cd">Remove photo</string>
+    <string name="community_compressing_photo">Compressing photo…</string>
+    <string name="community_photo_attached_cd">Attached post photo</string>
+    <string name="community_photo_compressed_badge">JPEG · %1$d KB</string>
+    <string name="community_photo_error_generic">Could not attach that photo. Please try another image.</string>
+    <string name="community_clip_url_label">Short Clip Link (optional)</string>
+    <string name="community_clip_url_placeholder">https://youtube.com/shorts/…</string>
+    <string name="community_clip_url_invalid">Please enter a valid https:// video link.</string>
+    <string name="community_clip_clear_cd">Clear clip link</string>
+    <string name="community_clip_tap_watch">Tap to watch clip</string>
+    <string name="community_clip_open_error">No app found to open this video link.</string>
+    <string name="community_close_image_viewer_cd">Close image preview</string>
+    <string name="community_comments_title">Comments</string>
+    <string name="community_comments_empty">No comments yet. Be the first to reply!</string>
+    <string name="community_comment_placeholder">Write a comment…</string>
+    <string name="community_comment_send_cd">Send comment</string>
+    <string name="community_admin_badge">MOD</string>
+    <string name="community_post_published_toast">Post published!</string>
+    <string name="community_deleted_toast">Removed successfully.</string>
+
+    <!-- Studio News & Following -->
+    <string name="discover_tab_explore">Explore Games</string>
+    <string name="discover_tab_news">Studio News</string>
+    <string name="studio_news_following_label">Following</string>
+    <string name="studio_news_all_chip">All</string>
+    <string name="studio_news_follow_button">+ Follow</string>
+    <string name="studio_news_sheet_title">Follow Studios &amp; Games</string>
+    <string name="studio_news_sheet_subtitle">Customize your live gaming news feed.</string>
+    <string name="studio_news_free_quota">%1$d/%2$d free follows</string>
+    <string name="studio_news_pro_unlimited">PRO · Unlimited</string>
+    <string name="studio_news_section_studios">Major Studios &amp; Franchises</string>
+    <string name="studio_news_section_saved_games">From Your Saved Games</string>
+    <string name="studio_news_follow_cta">Follow</string>
+    <string name="studio_news_following_cta">Following</string>
+    <string name="studio_news_limit_reason">Free plans can follow up to %1$d studios or games. Upgrade to Ludex Pro for unlimited follows.</string>
+    <string name="studio_news_latest_header">Latest Updates</string>
+    <string name="studio_news_refresh_cd">Refresh studio news</string>
+    <string name="studio_news_read_article">Read Full Article</string>
+    <string name="studio_news_ai_badge">AI Summary</string>
+    <string name="studio_news_cached_badge">Cached</string>
+    <string name="studio_news_empty_follows_title">Pick your favorite studios</string>
+    <string name="studio_news_empty_follows_body">Follow PlayStation, Rockstar Games, FromSoftware, or saved games to get automatic news updates.</string>
+    <string name="studio_news_no_matches_title">No recent headlines matched</string>
+    <string name="studio_news_no_matches_body">Try following another studio or tap Refresh to check again.</string>
+    <string name="studio_news_loading">Fetching the latest news for your studios…</string>
+    <string name="studio_news_open_error">No app found to open this article link.</string>
+
+    <!-- In-App News Reader -->
+    <string name="news_reader_eyebrow">LUDEX READER</string>
+    <string name="news_reader_back_cd">Back to Studio News</string>
+    <string name="news_reader_share_cd">Share article link</string>
+    <string name="news_reader_read_time">%1$d min read</string>
+    <string name="news_reader_ai_takeaways">AI Key Takeaways</string>
+    <string name="news_reader_loading">Preparing clean, ad-free article…</string>
+    <string name="news_reader_view_original">View Original Source</string>
+    <string name="news_reader_ai_disclaimer">Formatted with AI from the article’s public content for clutter-free reading.</string>
+    <string name="news_reader_retry">Retry</string>
 </resources>

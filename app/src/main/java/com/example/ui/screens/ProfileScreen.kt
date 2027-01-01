@@ -85,8 +85,11 @@ import com.example.ui.theme.AccentTheme
 import com.example.ui.theme.DarkOnPrimary
 import com.example.ui.theme.DarkPrimary
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LudexAppearance
 import com.example.ui.theme.LudexThemeExtras
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.customAccentPreviewColor
+import com.example.ui.theme.toHexRgbString
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -111,6 +114,7 @@ fun ProfileScreen(
     offlineGuideCount: Int = 0,
     isCheckingForUpdates: Boolean = false,
     onCheckForUpdates: () -> Unit = {},
+    appearance: LudexAppearance = LudexAppearance(),
     modifier: Modifier = Modifier,
     onSignInSuccess: () -> Unit = {}
 ) {
@@ -708,17 +712,30 @@ fun ProfileScreen(
 
                             HorizontalDivider(color = ext.subtleDivider)
 
-                            // Accent Palette Row
+                            // Accent Palette & Appearance Customizer Row
                             val effectiveAccent = if (isPro) accentTheme else AccentTheme.LIME
-                            val swatchColor = if (ext.isDark) {
-                                effectiveAccent.darkPrimary
+                            val swatchColor = when {
+                                effectiveAccent == AccentTheme.CUSTOM -> customAccentPreviewColor(
+                                    appearance.customAccentHue,
+                                    appearance.customAccentSaturation
+                                )
+                                ext.isDark -> effectiveAccent.darkPrimary
+                                else -> effectiveAccent.lightPrimary
+                            }
+                            val accentSummary = if (effectiveAccent == AccentTheme.CUSTOM) {
+                                "Custom ${swatchColor.toHexRgbString()}"
                             } else {
-                                effectiveAccent.lightPrimary
+                                effectiveAccent.displayName
+                            }
+                            val surfaceLabel = if (appearance.darkSurfaceStyle == com.example.ui.theme.DarkSurfaceStyle.AMOLED) {
+                                "AMOLED"
+                            } else {
+                                "Slate"
                             }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(60.dp)
+                                    .height(68.dp)
                                     .clickable(onClick = onOpenThemeSheet)
                                     .padding(horizontal = 16.dp)
                                     .testTag("profile_accent_settings_row"),
@@ -738,14 +755,16 @@ fun ProfileScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = effectiveAccent.displayName,
+                                        text = "$accentSummary · $surfaceLabel · ${appearance.cardDensity.displayName} · ${appearance.textScale.displayName}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(18.dp)
+                                        .size(20.dp)
                                         .clip(CircleShape)
                                         .background(swatchColor)
                                         .border(1.dp, ext.hairlineBorder, CircleShape)

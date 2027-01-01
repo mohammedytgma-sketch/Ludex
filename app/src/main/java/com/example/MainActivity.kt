@@ -19,7 +19,9 @@ import coil.imageLoader
 import com.example.data.ai.GeminiGameService
 import com.example.data.local.LudexDatabase
 import com.example.data.local.ThemePreferences
+import com.example.data.remote.FirestoreCommunityRepository
 import com.example.data.remote.FirestoreGameRepository
+import com.example.data.remote.StudioNewsService
 import com.example.data.repository.GameRepository
 import com.example.ui.LudexApp
 import com.example.ui.LudexViewModel
@@ -87,6 +89,8 @@ private fun LudexRoot() {
                         aiService = GeminiGameService(),
                         cloudRepo = FirestoreGameRepository(db)
                     )
+                    val communityRepository = FirestoreCommunityRepository(db)
+                    val studioNewsService = StudioNewsService(appContext)
                     val themePreferences = ThemePreferences(appContext)
                     LudexViewModel.Factory(
                         repository = repository,
@@ -94,6 +98,9 @@ private fun LudexRoot() {
                         currentUserDisplayName = displayName,
                         currentUserEmail = userEmail,
                         currentUserPhotoUrl = userPhotoUrl,
+                        currentUserId = uid,
+                        communityRepository = communityRepository,
+                        studioNewsService = studioNewsService,
                         isSignedIn = true,
                         onClearImageCache = {
                             val loader = appContext.imageLoader
