@@ -1,14 +1,21 @@
 package com.example.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.CURRENT_APP_VERSION
 import com.example.data.SubscriptionConfig
 import com.example.data.local.ThemePreferences
+import com.example.data.remote.ApkInstallResult
+import com.example.data.remote.AppUpdateInfo
+import com.example.data.remote.AppUpdateService
+import com.example.data.remote.AppUpdateUiState
 import com.example.data.remote.GumroadLicenseService
 import com.example.data.remote.LicenseVerificationResult
 import com.example.data.repository.GameRepository
+import java.io.File
 import com.example.model.AppTab
 import com.example.model.DealsUiState
 import com.example.model.DeepDiveUiState
@@ -69,6 +76,7 @@ class LudexViewModel(
     val currentUserPhotoUrl: String? = null,
     val isSignedIn: Boolean = true,
     private val gumroadLicenseService: GumroadLicenseService = GumroadLicenseService(),
+    private val appUpdateService: AppUpdateService = AppUpdateService(),
     private val onClearImageCache: () -> Unit = {}
 ) : ViewModel() {
 
@@ -102,6 +110,12 @@ class LudexViewModel(
 
     private val _licenseState = MutableStateFlow<LicenseActivationState>(LicenseActivationState.Idle)
     val licenseState: StateFlow<LicenseActivationState> = _licenseState.asStateFlow()
+
+    private val _updateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
+    val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
+
+    private val _updateMessage = MutableStateFlow<String?>(null)
+    val updateMessage: StateFlow<String?> = _updateMessage.asStateFlow()
 
     private val _deepDiveState = MutableStateFlow<DeepDiveUiState>(DeepDiveUiState.Idle)
     val deepDiveState: StateFlow<DeepDiveUiState> = _deepDiveState.asStateFlow()
@@ -274,6 +288,8 @@ class LudexViewModel(
     private var deviceOptJob: Job? = null
     private var dealsJob: Job? = null
     private var recJob: Job? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -346,6 +362,10 @@ class LudexViewModel(
         viewModelScope.launch {
             delay(1_500)
             prefetchDiscoverTopGames(_discoverPlatformFilter.value)
+        }
+        viewModelScope.launch {
+            delay(900)
+            checkForUpdates(isManual = false)
         }
     }
 
@@ -467,6 +487,119 @@ class LudexViewModel(
 
     fun clearSyncError() {
         _syncError.value = null
+    }
+
+    fun clearUpdateMessage() {
+        _updateMessage.value = null
+    }
+
+    fun checkForUpdates(isManual: Boolean) {
+        val currentState = _updateState.value
+        if (currentState is AppUpdateUiState.Downloading) return
+        if (currentState is AppUpdateUiState.Checking) return
+
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            if (isManual) {
+                _updateState.value = AppUpdateUiState.Checking
+            }
+            val result = repository.fetchAppVersionConfig(preferServer = isManual)
+            result.onSuccess { info ->
+                if (info != null && info.latestVersionCode > CURRENT_APP_VERSION) {
+                    _updateState.value = AppUpdateUiState.UpdateAvailable(info)
+                } else {
+                    _updateState.value = AppUpdateUiState.Idle
+                    if (isManual) {
+                        _updateMessage.value = "You are on the latest version!"
+                    }
+                }
+            }.onFailure { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                val detail = when {
+                    firestoreError != null ->
+                        "[${firestoreError.code.name}] ${firestoreError.message ?: firestoreError.localizedMessage.orEmpty()}".trim()
+                    !error.localizedMessage.isNullOrBlank() -> error.localizedMessage!!
+                    !error.message.isNullOrBlank() -> error.message!!
+                    else -> error::class.java.simpleName
+                }
+                Log.w(TAG, "Update check failed: $detail", error)
+                _updateState.value = AppUpdateUiState.Idle
+                if (isManual) {
+                    _updateMessage.value = "Update check failed: $detail"
+                }
+            }
+        }
+    }
+
+    fun startUpdateDownload(context: Context, info: AppUpdateInfo) {
+        val appContext = context.applicationContext
+        if (info.directApkUrl.isBlank() || !info.directApkUrl.trim().startsWith("https://", ignoreCase = true)) {
+            _updateState.value = AppUpdateUiState.Error(
+                info = info,
+                message = "Update link is missing or invalid. Please check back later."
+            )
+            return
+        }
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _updateState.value = AppUpdateUiState.Downloading(
+                info = info,
+                progress = 0f,
+                bytesDownloaded = 0L,
+                totalBytes = -1L
+            )
+            val result = appUpdateService.downloadApk(
+                context = appContext,
+                apkUrl = info.directApkUrl,
+                versionCode = info.latestVersionCode
+            ) { progress, downloaded, total ->
+                _updateState.value = AppUpdateUiState.Downloading(
+                    info = info,
+                    progress = progress,
+                    bytesDownloaded = downloaded,
+                    totalBytes = total
+                )
+            }
+            result.onSuccess { apkFile ->
+                _updateState.value = AppUpdateUiState.ReadyToInstall(info = info, apkFile = apkFile)
+                triggerApkInstall(appContext, apkFile)
+            }.onFailure { error ->
+                _updateState.value = AppUpdateUiState.Error(
+                    info = info,
+                    message = error.localizedMessage ?: "Failed to download the update."
+                )
+            }
+        }
+    }
+
+    fun triggerApkInstall(context: Context, apkFile: File) {
+        when (val result = appUpdateService.installApk(context.applicationContext, apkFile)) {
+            ApkInstallResult.Launched -> Unit
+            ApkInstallResult.PermissionSettingsOpened -> {
+                _updateMessage.value = "Allow “Install unknown apps” for Ludex, then tap Install Update."
+            }
+            is ApkInstallResult.Failed -> {
+                val info = (_updateState.value as? AppUpdateUiState.ReadyToInstall)?.info
+                _updateState.value = AppUpdateUiState.Error(info = info, message = result.message)
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        val current = _updateState.value
+        val forceUpdate = when (current) {
+            is AppUpdateUiState.UpdateAvailable -> current.info.forceUpdate
+            is AppUpdateUiState.Downloading -> current.info.forceUpdate
+            is AppUpdateUiState.ReadyToInstall -> current.info.forceUpdate
+            is AppUpdateUiState.Error -> current.info?.forceUpdate == true
+            AppUpdateUiState.Idle, AppUpdateUiState.Checking -> false
+        }
+        if (forceUpdate) return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _updateState.value = AppUpdateUiState.Idle
     }
 
     fun selectTab(tab: AppTab) {

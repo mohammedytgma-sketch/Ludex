@@ -139,5 +139,11 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(searchId);
       }
     }
+
+    // Read-only app version config for in-app update checks (managed via Firebase Console / Admin SDK)
+    match /app_config/version {
+      allow get: if isSignedIn();
+      allow list, create, update, delete: if false;
+    }
   }
 }

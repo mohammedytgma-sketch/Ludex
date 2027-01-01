@@ -288,3 +288,44 @@ test("SearchHistory: owner CRUD works; cross-user and invalid payloads rejected"
 
   await assertSucceeds(col.doc("elden-ring").delete());
 });
+
+test("AppConfig/version: signed-in users can read only; unauth, list, and writes denied", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("app_config").doc("version").set({
+      latestVersionCode: 5,
+      latestVersionName: "5.0",
+      whatsNew: "Bug fixes and faster covers.",
+      directApkUrl: "https://example.com/ludex-v5.apk",
+      forceUpdate: false,
+    });
+  });
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+
+  // Unauthenticated read denied
+  await assertFails(unauthDb.collection("app_config").doc("version").get());
+  await assertFails(unauthDb.collection("app_config").get());
+
+  // Signed-in single doc read allowed
+  await assertSucceeds(aliceDb.collection("app_config").doc("version").get());
+
+  // Listing and all client mutations strictly denied
+  await assertFails(aliceDb.collection("app_config").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("version").update({
+      latestVersionCode: 99,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("app_config").doc("version").set({
+      latestVersionCode: 99,
+      latestVersionName: "99.0",
+      whatsNew: "Tampered",
+      directApkUrl: "https://evil.example/app.apk",
+      forceUpdate: true,
+    })
+  );
+  await assertFails(aliceDb.collection("app_config").doc("version").delete());
+});
+

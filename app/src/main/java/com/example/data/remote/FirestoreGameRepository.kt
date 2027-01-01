@@ -14,6 +14,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -462,6 +463,85 @@ class FirestoreGameRepository(private val db: FirebaseFirestore) {
             handleFirestoreError(e, OperationType.DELETE, colPath)
             Result.failure(e)
         }
+    }
+
+    suspend fun fetchAppVersionConfig(preferServer: Boolean = false): Result<AppUpdateInfo?> {
+        val docPath = "app_config/version"
+        val dbId = db.app.name + "/" + db.firestoreSettings.host
+        return try {
+            requireUserId()
+            val docRef = db.collection("app_config").document("version")
+            val snapshot = if (preferServer) {
+                try {
+                    docRef.get(Source.SERVER).await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+                        docRef.get(Source.DEFAULT).await()
+                    } else {
+                        throw e
+                    }
+                }
+            } else {
+                docRef.get(Source.DEFAULT).await()
+            }
+            if (!snapshot.exists()) {
+                return Result.success(null)
+            }
+            val versionCode = parseVersionCode(snapshot.get("latestVersionCode"))
+            val versionName = snapshot.readSafeString("latestVersionName")
+            val whatsNew = snapshot.readSafeString("whatsNew")
+            val directApkUrl = snapshot.readSafeString("directApkUrl")
+            val forceUpdate = snapshot.readSafeBoolean("forceUpdate")
+            Result.success(
+                AppUpdateInfo(
+                    latestVersionCode = versionCode,
+                    latestVersionName = versionName,
+                    whatsNew = whatsNew,
+                    directApkUrl = directApkUrl,
+                    forceUpdate = forceUpdate
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e(
+                "AppUpdate",
+                "Failed reading $docPath on db=$dbId: ${e::class.java.simpleName}: ${e.message}",
+                e
+            )
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private fun parseVersionCode(raw: Any?): Int = when (raw) {
+        is Long -> raw.toInt()
+        is Int -> raw
+        is Double -> raw.toInt()
+        is Float -> raw.toInt()
+        is Number -> raw.toInt()
+        is String -> {
+            val trimmed = raw.trim()
+            trimmed.toLongOrNull()?.toInt() ?: trimmed.toDoubleOrNull()?.toInt() ?: 0
+        }
+        else -> 0
+    }
+
+    private fun DocumentSnapshot.readSafeString(field: String): String = when (val raw = get(field)) {
+        is String -> raw.trim()
+        is Long -> raw.toString()
+        is Int -> raw.toString()
+        is Double -> if (raw % 1.0 == 0.0) raw.toLong().toString() else raw.toString()
+        is Number -> raw.toString()
+        is Boolean -> raw.toString()
+        else -> ""
+    }
+
+    private fun DocumentSnapshot.readSafeBoolean(field: String): Boolean = when (val raw = get(field)) {
+        is Boolean -> raw
+        is String -> raw.trim().equals("true", ignoreCase = true)
+        is Number -> raw.toInt() != 0
+        else -> false
     }
 
     private fun FirestoreSavedGame.toSummary(): GameSummary = GameSummary(

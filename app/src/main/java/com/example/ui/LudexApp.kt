@@ -55,6 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.AppTab
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.remote.AppUpdateUiState
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.LocalArtworkUrls
 import com.example.ui.components.LocalReportArtworkFailure
 import com.example.ui.components.LocalRequestArtwork
@@ -157,8 +161,11 @@ fun LudexApp(
     val discoverLoadingMore by viewModel.discoverLoadingMore.collectAsStateWithLifecycle()
     val discoverHasMore by viewModel.discoverHasMore.collectAsStateWithLifecycle()
     val discoverLoadMoreError by viewModel.discoverLoadMoreError.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val updateMessage by viewModel.updateMessage.collectAsStateWithLifecycle()
 
     val effectiveAccent = if (isPro) selectedAccentTheme else AccentTheme.LIME
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val dismissLabel = stringResource(R.string.sync_error_dismiss)
 
@@ -170,6 +177,17 @@ fun LudexApp(
             duration = SnackbarDuration.Short
         )
         viewModel.clearSyncError()
+    }
+
+    LaunchedEffect(updateMessage) {
+        val message = updateMessage ?: return@LaunchedEffect
+        val duration = if (message.length > 45 || message.startsWith("Update check failed", ignoreCase = true)) {
+            Toast.LENGTH_LONG
+        } else {
+            Toast.LENGTH_SHORT
+        }
+        Toast.makeText(context, message, duration).show()
+        viewModel.clearUpdateMessage()
     }
 
     LudexTheme(
@@ -300,6 +318,7 @@ fun LudexApp(
                                     themeMode = themeMode,
                                     accentTheme = selectedAccentTheme,
                                     offlineGuideCount = offlineSavedGuideIds.size,
+                                    isCheckingForUpdates = updateState is AppUpdateUiState.Checking,
                                     onSignOut = onSignOut,
                                     viewModel = viewModel
                                 )
@@ -388,6 +407,7 @@ fun LudexApp(
                                 themeMode = themeMode,
                                 accentTheme = selectedAccentTheme,
                                 offlineGuideCount = offlineSavedGuideIds.size,
+                                isCheckingForUpdates = updateState is AppUpdateUiState.Checking,
                                 onSignOut = onSignOut,
                                 viewModel = viewModel,
                                 modifier = Modifier.padding(innerPadding)
@@ -432,6 +452,15 @@ fun LudexApp(
                     onDismiss = { viewModel.dismissPaywall() }
                 )
             }
+
+            if (updateState !is AppUpdateUiState.Idle && updateState !is AppUpdateUiState.Checking) {
+                AppUpdateDialog(
+                    state = updateState,
+                    onDownloadClick = { info -> viewModel.startUpdateDownload(context, info) },
+                    onInstallClick = { _, apkFile -> viewModel.triggerApkInstall(context, apkFile) },
+                    onDismiss = { viewModel.dismissUpdateDialog() }
+                )
+            }
         }
         }
     }
@@ -464,6 +493,7 @@ private fun TabContent(
     themeMode: ThemeMode,
     accentTheme: AccentTheme,
     offlineGuideCount: Int,
+    isCheckingForUpdates: Boolean,
     onSignOut: () -> Unit,
     viewModel: LudexViewModel,
     modifier: Modifier = Modifier
@@ -567,6 +597,8 @@ private fun TabContent(
                     viewModel.selectTab(AppTab.SAVED)
                 },
                 offlineGuideCount = offlineGuideCount,
+                isCheckingForUpdates = isCheckingForUpdates,
+                onCheckForUpdates = { viewModel.checkForUpdates(isManual = true) },
                 onSignOut = onSignOut
             )
         }

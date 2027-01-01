@@ -154,6 +154,34 @@
         }
       },
       "required": ["userId", "query", "createdAt", "updatedAt"]
+    },
+    "AppVersionConfig": {
+      "title": "AppVersionConfig",
+      "description": "Read-only remote app version metadata controlling in-app APK updates.",
+      "type": "object",
+      "properties": {
+        "latestVersionCode": {
+          "type": "integer",
+          "description": "Latest published Android versionCode."
+        },
+        "latestVersionName": {
+          "type": "string",
+          "description": "Human-readable latest version name (e.g. 4.1)."
+        },
+        "whatsNew": {
+          "type": "string",
+          "description": "Release notes shown in the Update Available dialog."
+        },
+        "directApkUrl": {
+          "type": "string",
+          "description": "HTTPS URL pointing directly to the latest APK file."
+        },
+        "forceUpdate": {
+          "type": "boolean",
+          "description": "Whether users must update before dismissing the dialog."
+        }
+      },
+      "required": ["latestVersionCode", "latestVersionName", "directApkUrl", "forceUpdate"]
     }
   },
   "firestore": {
@@ -168,6 +196,10 @@
     "/users/{userId}/searchHistory/{searchId}": {
       "schema": { "$ref": "SearchHistoryEntry" },
       "description": "Per-user recent search queries."
+    },
+    "/app_config/version": {
+      "schema": { "$ref": "AppVersionConfig" },
+      "description": "Server-managed version config read by signed-in clients for in-app updates."
     }
   }
 }

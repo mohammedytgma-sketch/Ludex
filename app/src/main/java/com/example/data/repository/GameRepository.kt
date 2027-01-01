@@ -293,6 +293,9 @@ class GameRepository(
     suspend fun updateCloudAccentTheme(accent: AccentTheme): Result<Unit> =
         cloudRepo.updateAccentTheme(accent)
 
+    suspend fun fetchAppVersionConfig(preferServer: Boolean = false): Result<com.example.data.remote.AppUpdateInfo?> =
+        cloudRepo.fetchAppVersionConfig(preferServer = preferServer)
+
     suspend fun fetchDeepDiveGuide(
         gameTitle: String,
         isMobileGame: Boolean = false,

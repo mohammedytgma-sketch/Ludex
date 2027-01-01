@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.SubscriptionConfig
 import com.example.model.GameSummary
@@ -80,6 +82,8 @@ import com.example.ui.components.PillTag
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.matchesStatusList
 import com.example.ui.theme.AccentTheme
+import com.example.ui.theme.DarkOnPrimary
+import com.example.ui.theme.DarkPrimary
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LudexThemeExtras
 import com.example.ui.theme.ThemeMode
@@ -105,6 +109,8 @@ fun ProfileScreen(
     onOpenHistoryTab: () -> Unit,
     onSignOut: () -> Unit,
     offlineGuideCount: Int = 0,
+    isCheckingForUpdates: Boolean = false,
+    onCheckForUpdates: () -> Unit = {},
     modifier: Modifier = Modifier,
     onSignInSuccess: () -> Unit = {}
 ) {
@@ -789,6 +795,117 @@ fun ProfileScreen(
                                     tint = ext.mutedText,
                                     modifier = Modifier.size(20.dp)
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. App Updates Card
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(title = stringResource(R.string.profile_updates_title))
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, ext.hairlineBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_app_updates_card")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(DarkPrimary.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = if (ext.isDark) DarkPrimary else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.profile_updates_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.profile_updates_version_format,
+                                            BuildConfig.VERSION_NAME,
+                                            BuildConfig.VERSION_CODE
+                                        ),
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("profile_current_version_text")
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.profile_updates_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = onCheckForUpdates,
+                                enabled = !isCheckingForUpdates,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = DarkPrimary,
+                                    contentColor = DarkOnPrimary,
+                                    disabledContainerColor = DarkPrimary.copy(alpha = 0.6f),
+                                    disabledContentColor = DarkOnPrimary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("profile_check_updates_button")
+                            ) {
+                                if (isCheckingForUpdates) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = DarkOnPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.profile_checking_updates),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.profile_check_updates_cta),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
