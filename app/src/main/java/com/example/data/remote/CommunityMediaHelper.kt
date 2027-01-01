@@ -1,14 +1,23 @@
 package com.example.data.remote
 
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.util.LruCache
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.URI
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -31,6 +40,10 @@ data class ClipPreviewInfo(
 
 object CommunityMediaHelper {
 
+    private const val MAX_SOURCE_IMAGE_BYTES = 25 * 1024 * 1024 // 25 MB safety cap
+    private const val TEMP_PREFIX = "ludex_upload_"
+    private const val TEMP_SUFFIX = ".img"
+
     private val bitmapCache = LruCache<String, Bitmap>(24)
 
     fun compressImageToBase64(
@@ -41,61 +54,50 @@ object CommunityMediaHelper {
         targetMaxBytes: Int = COMMUNITY_IMAGE_TARGET_BYTES
     ): Result<CompressedImageResult> = runCatching {
         val resolver = context.contentResolver
+        var tempFile: File? = null
+        var working: Bitmap? = null
 
-        // 1. Read bounds only to compute a memory-safe sample size
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: throw IllegalStateException("Could not open selected photo.")
-
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-            throw IllegalArgumentException("Selected file is not a valid image.")
-        }
-
-        val sampleSize = computeInSampleSize(
-            srcWidth = bounds.outWidth,
-            srcHeight = bounds.outHeight,
-            reqWidth = maxWidth * 2,
-            reqHeight = maxHeight * 2
-        )
-
-        val decoded = resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(
-                stream,
-                null,
-                BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-            )
-        } ?: throw IllegalStateException("Failed to decode selected photo.")
-
-        var working: Bitmap = decoded
         try {
-            // 2. Apply EXIF orientation if present
-            val orientation = runCatching {
-                resolver.openInputStream(uri)?.use { stream ->
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL
-                    )
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-
-            val rotated = applyExifOrientation(working, orientation)
-            if (rotated !== working) {
-                working.recycle()
-                working = rotated
+            // 1. Copy fragile content:// stream ONCE into a local temp file so repeated reads,
+            //    EXIF parsing, cloud-backed providers, and HEIC decoders never exhaust the stream.
+            tempFile = try {
+                copyUriToTempFile(context, resolver, uri)
+            } catch (e: IllegalArgumentException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
 
-            // 3. Scale down to maxWidth (and cap height for extreme vertical screenshots)
+            // 2. Decode with resilient multi-engine fallback:
+            //    - ImageDecoder (API 28+): natively handles HEIC, HEIF, AVIF, WebP, PNG, JPEG, GIF
+            //      and applies EXIF orientation automatically.
+            //    - BitmapFactory: broad fallback for pre-28 or edge-case files.
+            //    - Direct ContentResolver ImageDecoder / JPEG-transcoded stream fallback.
+            working = decodeBitmapResilient(
+                resolver = resolver,
+                uri = uri,
+                tempFile = tempFile,
+                maxWidth = maxWidth,
+                maxHeight = maxHeight
+            ) ?: throw IllegalStateException(
+                "Could not open selected photo. Try choosing a JPEG, PNG, or WebP image."
+            )
+
+            // 3. Ensure target bounds (in case decoder returned larger dimensions)
             val scaled = scaleDownIfNeeded(working, maxWidth, maxHeight)
             if (scaled !== working) {
                 working.recycle()
                 working = scaled
             }
 
-            // 4. Compress JPEG iteratively until lightweight (~70-100 KB)
+            // 4. Flatten any transparency onto Ludex dark surface before JPEG encoding
+            val flattened = flattenForJpeg(working)
+            if (flattened !== working) {
+                working.recycle()
+                working = flattened
+            }
+
+            // 5. Compress JPEG iteratively until lightweight (~70-100 KB)
             var bytes = compressJpegWithinBudget(working, targetMaxBytes)
 
             // Fallback: if an unusually detailed photo still exceeds budget, scale down once more
@@ -105,12 +107,14 @@ object CommunityMediaHelper {
                     working.recycle()
                     working = smaller
                 }
-                bytes = compressJpegWithinBudget(working, targetMaxBytes, minQuality = 30)
+                bytes = compressJpegWithinBudget(working, targetMaxBytes, minQuality = 28)
             }
 
             val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
             if (base64.length > COMMUNITY_IMAGE_BASE64_MAX_LENGTH) {
-                throw IllegalArgumentException("Image is too large after compression. Please choose another photo.")
+                throw IllegalArgumentException(
+                    "Image is too large after compression. Please choose another photo."
+                )
             }
 
             CompressedImageResult(
@@ -120,10 +124,239 @@ object CommunityMediaHelper {
                 height = working.height
             )
         } finally {
-            if (!working.isRecycled) {
+            if (working != null && !working.isRecycled) {
                 working.recycle()
             }
+            tempFile?.let { file ->
+                runCatching { file.delete() }
+            }
         }
+    }
+
+    private fun copyUriToTempFile(
+        context: Context,
+        resolver: ContentResolver,
+        uri: Uri
+    ): File? {
+        val stream = openBestInputStream(resolver, uri) ?: return null
+        val target = File.createTempFile(TEMP_PREFIX, TEMP_SUFFIX, context.cacheDir)
+        return try {
+            var totalRead = 0L
+            stream.use { input ->
+                FileOutputStream(target).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        if (read == 0) continue
+                        totalRead += read
+                        if (totalRead > MAX_SOURCE_IMAGE_BYTES) {
+                            throw IllegalArgumentException("Selected photo is too large (over 25 MB).")
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+            if (totalRead <= 0L) {
+                target.delete()
+                null
+            } else {
+                target
+            }
+        } catch (e: Exception) {
+            runCatching { target.delete() }
+            throw e
+        }
+    }
+
+    private fun openBestInputStream(
+        resolver: ContentResolver,
+        uri: Uri,
+        preferredMime: String = "image/*"
+    ): InputStream? {
+        // Strategy 1: Standard openInputStream (works for most Photo Picker & MediaStore URIs)
+        runCatching { resolver.openInputStream(uri) }.getOrNull()?.let { return it }
+
+        // Strategy 2: AssetFileDescriptor (handles some OEM galleries & provider pipes)
+        runCatching { resolver.openAssetFileDescriptor(uri, "r")?.createInputStream() }
+            .getOrNull()?.let { return it }
+
+        // Strategy 3: TypedAssetFileDescriptor (handles virtual/cloud providers that require MIME hint)
+        runCatching { resolver.openTypedAssetFileDescriptor(uri, preferredMime, null)?.createInputStream() }
+            .getOrNull()?.let { return it }
+
+        // Strategy 4: ParcelFileDescriptor
+        runCatching {
+            val pfd = resolver.openFileDescriptor(uri, "r") ?: return@runCatching null
+            ParcelFileDescriptor.AutoCloseInputStream(pfd)
+        }.getOrNull()?.let { return it }
+
+        // Strategy 5: Direct file:// fallback
+        if (uri.scheme.equals("file", ignoreCase = true)) {
+            val path = uri.path
+            if (!path.isNullOrBlank()) {
+                val file = File(path)
+                if (file.exists() && file.canRead()) {
+                    return runCatching { file.inputStream() }.getOrNull()
+                }
+            }
+        }
+
+        return null
+    }
+
+    private fun decodeBitmapResilient(
+        resolver: ContentResolver,
+        uri: Uri,
+        tempFile: File?,
+        maxWidth: Int,
+        maxHeight: Int
+    ): Bitmap? {
+        // Engine 1: ImageDecoder from cached temp file (API 28+ — supports HEIC, HEIF, AVIF, WebP, auto-EXIF)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && tempFile != null && tempFile.exists()) {
+            decodeWithImageDecoder(
+                source = ImageDecoder.createSource(tempFile),
+                maxWidth = maxWidth * 2,
+                maxHeight = maxHeight * 2
+            )?.let { return it }
+        }
+
+        // Engine 2: BitmapFactory from cached temp file with sample sizing + EXIF rotation
+        if (tempFile != null && tempFile.exists()) {
+            decodeFileWithBitmapFactory(tempFile, maxWidth, maxHeight)?.let { return it }
+        }
+
+        // Engine 3: ImageDecoder directly from ContentResolver URI (API 28+ — handles special virtual URIs)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                decodeWithImageDecoder(
+                    source = ImageDecoder.createSource(resolver, uri),
+                    maxWidth = maxWidth * 2,
+                    maxHeight = maxHeight * 2
+                )
+            }.getOrNull()?.let { return it }
+        }
+
+        // Engine 4: Request JPEG-transcoded typed stream from provider (helpful for cloud HEIC)
+        runCatching {
+            openBestInputStream(resolver, uri, preferredMime = "image/jpeg")?.use { stream ->
+                val bytes = readBytesCapped(stream, MAX_SOURCE_IMAGE_BYTES)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                val sampleSize = computeInSampleSize(
+                    srcWidth = bounds.outWidth,
+                    srcHeight = bounds.outHeight,
+                    reqWidth = maxWidth * 2,
+                    reqHeight = maxHeight * 2
+                )
+                BitmapFactory.decodeByteArray(
+                    bytes,
+                    0,
+                    bytes.size,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                )
+            }
+        }.getOrNull()?.let { return it }
+
+        return null
+    }
+
+    private fun decodeWithImageDecoder(
+        source: ImageDecoder.Source,
+        maxWidth: Int,
+        maxHeight: Int
+    ): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return runCatching {
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = true
+                val srcW = info.size.width
+                val srcH = info.size.height
+                if (srcW > 0 && srcH > 0) {
+                    val ratio = minOf(
+                        1f,
+                        maxWidth.toFloat() / srcW.toFloat(),
+                        maxHeight.toFloat() / srcH.toFloat()
+                    )
+                    if (ratio < 1f) {
+                        decoder.setTargetSize(
+                            (srcW * ratio).roundToInt().coerceAtLeast(1),
+                            (srcH * ratio).roundToInt().coerceAtLeast(1)
+                        )
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+
+    private fun decodeFileWithBitmapFactory(
+        file: File,
+        maxWidth: Int,
+        maxHeight: Int
+    ): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val sampleSize = computeInSampleSize(
+            srcWidth = bounds.outWidth,
+            srcHeight = bounds.outHeight,
+            reqWidth = maxWidth * 2,
+            reqHeight = maxHeight * 2
+        )
+
+        val decoded = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        ) ?: return null
+
+        val orientation = runCatching {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val rotated = applyExifOrientation(decoded, orientation)
+        if (rotated !== decoded) {
+            decoded.recycle()
+        }
+        return rotated
+    }
+
+    private fun readBytesCapped(stream: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read == -1) break
+            if (read == 0) continue
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Selected photo is too large (over 25 MB).")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun flattenForJpeg(bitmap: Bitmap): Bitmap {
+        if (!bitmap.hasAlpha()) return bitmap
+        val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.rgb(18, 22, 28))
+        canvas.drawBitmap(bitmap, 0f, 0f, null)
+        return out
     }
 
     fun decodeBase64BitmapCached(base64: String?): Bitmap? {

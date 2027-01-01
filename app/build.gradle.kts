@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.ludex.kqvrmn"
     minSdk = 24
     targetSdk = 37
-    versionCode = 4
-    versionName = "4.0"
+    versionCode = 16
+    versionName = "1.3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -289,25 +290,32 @@ fun CreatePostSheet(
     var clipUrlText by remember(editingPost?.id) { mutableStateOf(editingPost?.clipUrl.orEmpty()) }
 
     val genericPhotoError = stringResource(R.string.community_photo_error_generic)
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        photoError = null
-        isCompressingPhoto = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                CommunityMediaHelper.compressImageToBase64(context.applicationContext, uri)
-            }
-            isCompressingPhoto = false
-            result.onSuccess { compressed ->
-                attachedImageBase64 = compressed.base64
-                attachedImageKb = (compressed.byteSize / 1024).coerceAtLeast(1)
-            }.onFailure { err ->
-                photoError = err.localizedMessage?.takeIf { it.isNotBlank() } ?: genericPhotoError
+    val handlePickedPhoto: (Uri?) -> Unit = { uri ->
+        if (uri != null) {
+            photoError = null
+            isCompressingPhoto = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    CommunityMediaHelper.compressImageToBase64(context, uri)
+                }
+                isCompressingPhoto = false
+                result.onSuccess { compressed ->
+                    attachedImageBase64 = compressed.base64
+                    attachedImageKb = (compressed.byteSize / 1024).coerceAtLeast(1)
+                }.onFailure { err ->
+                    photoError = err.localizedMessage?.takeIf { it.isNotBlank() } ?: genericPhotoError
+                }
             }
         }
     }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = handlePickedPhoto
+    )
+    val fallbackGetContentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = handlePickedPhoto
+    )
 
     val trimmedClip = clipUrlText.trim()
     val clipValid = CommunityMediaHelper.isValidOptionalClipUrl(trimmedClip)
@@ -522,9 +530,14 @@ fun CreatePostSheet(
                     OutlinedButton(
                         onClick = {
                             photoError = null
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            try {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            } catch (_: Exception) {
+                                runCatching { fallbackGetContentLauncher.launch("image/*") }
+                                    .onFailure { photoError = genericPhotoError }
+                            }
                         },
                         enabled = !isPublishing && !isCompressingPhoto,
                         shape = RoundedCornerShape(12.dp),
