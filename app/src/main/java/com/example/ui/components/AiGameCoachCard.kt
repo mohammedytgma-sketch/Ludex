@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
@@ -36,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -79,12 +81,15 @@ fun AiGameCoachCard(
     onRetryLastQuestion: () -> Unit,
     onClearChat: () -> Unit,
     onUpgradeClick: () -> Unit,
+    adCredits: Int = 0,
+    isAdLoading: Boolean = false,
+    onWatchAdClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LudexThemeExtras.colors
     val focusManager = LocalFocusManager.current
     var questionDraft by rememberSaveable(dossier.id) { mutableStateOf("") }
-    val isLimitReached = !isPro && remainingQuestions <= 0
+    val isLimitReached = !isPro && remainingQuestions <= 0 && adCredits <= 0
 
     val quickPrompts = remember(dossier.id, dossier.genres, dossier.platforms) {
         buildCoachQuickPrompts(dossier)
@@ -161,6 +166,7 @@ fun AiGameCoachCard(
                     CoachQuotaBadge(
                         isPro = isPro,
                         remaining = remainingQuestions,
+                        adCredits = adCredits,
                         dailyLimit = dailyLimit,
                         onClick = { if (!isPro) onUpgradeClick() }
                     )
@@ -333,7 +339,38 @@ fun AiGameCoachCard(
                     }
                 }
 
-                // Free daily limit reached upsell card
+                // Ad credit ready hint when daily limit is hit but user earned a rewarded use
+                AnimatedVisibility(visible = !isPro && remainingQuestions <= 0 && adCredits > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("coach_ad_credit_ready_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayCircleOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.ads_coach_credit_ready_hint, adCredits),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+
+                // Free daily limit reached upsell card with rewarded video option
                 AnimatedVisibility(visible = isLimitReached) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -376,6 +413,43 @@ fun AiGameCoachCard(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            OutlinedButton(
+                                onClick = onWatchAdClick,
+                                enabled = !isAdLoading,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("coach_watch_ad_button")
+                            ) {
+                                if (isAdLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.ads_loading_ad),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayCircleOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.ads_watch_short_ad_cta),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                             Button(
                                 onClick = onUpgradeClick,
                                 shape = RoundedCornerShape(12.dp),
@@ -494,21 +568,23 @@ fun AiGameCoachCard(
 private fun CoachQuotaBadge(
     isPro: Boolean,
     remaining: Int,
+    adCredits: Int,
     dailyLimit: Int,
     onClick: () -> Unit
 ) {
+    val hasAdCredit = !isPro && remaining <= 0 && adCredits > 0
     val containerColor = when {
-        isPro -> MaterialTheme.colorScheme.primaryContainer
+        isPro || hasAdCredit -> MaterialTheme.colorScheme.primaryContainer
         remaining <= 0 -> MaterialTheme.colorScheme.errorContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val contentColor = when {
-        isPro -> MaterialTheme.colorScheme.onPrimaryContainer
+        isPro || hasAdCredit -> MaterialTheme.colorScheme.onPrimaryContainer
         remaining <= 0 -> MaterialTheme.colorScheme.onErrorContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
     val borderColor = when {
-        isPro -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        isPro || hasAdCredit -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
         remaining <= 0 -> MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
         else -> LudexThemeExtras.colors.hairlineBorder
     }
@@ -536,12 +612,23 @@ private fun CoachQuotaBadge(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(13.dp)
                 )
+            } else if (hasAdCredit) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayCircleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(13.dp)
+                )
             }
             Text(
-                text = if (isPro) {
-                    stringResource(R.string.detail_coach_pro_unlimited)
-                } else {
-                    stringResource(R.string.detail_coach_free_remaining, remaining.coerceAtLeast(0), dailyLimit)
+                text = when {
+                    isPro -> stringResource(R.string.detail_coach_pro_unlimited)
+                    hasAdCredit -> if (adCredits == 1) {
+                        stringResource(R.string.ads_credit_ready_badge)
+                    } else {
+                        stringResource(R.string.ads_credits_ready_badge, adCredits)
+                    }
+                    else -> stringResource(R.string.detail_coach_free_remaining, remaining.coerceAtLeast(0), dailyLimit)
                 },
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,

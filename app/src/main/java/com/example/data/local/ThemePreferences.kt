@@ -36,6 +36,8 @@ class ThemePreferences(private val context: Context) {
     private val offlineSavedGuideIdsKey = stringSetPreferencesKey("offline_saved_guide_ids")
     private val lastAppliedCacheVersionKey = intPreferencesKey("last_applied_cache_version")
     private val followedStudioKeysKey = stringSetPreferencesKey("followed_studio_keys")
+    private val aiCoachAdCreditsKey = intPreferencesKey("ai_coach_ad_credits")
+    private val fpsOptimizerAdCreditsKey = intPreferencesKey("fps_optimizer_ad_credits")
 
     companion object {
         val DEFAULT_FOLLOWED_STUDIOS = setOf("playstation", "rockstar_games")
@@ -95,6 +97,14 @@ class ThemePreferences(private val context: Context) {
 
     val followedStudioKeys: Flow<Set<String>> = context.ludexDataStore.data.map { prefs ->
         prefs[followedStudioKeysKey] ?: DEFAULT_FOLLOWED_STUDIOS
+    }
+
+    val aiCoachAdCredits: Flow<Int> = context.ludexDataStore.data.map { prefs ->
+        (prefs[aiCoachAdCreditsKey] ?: 0).coerceAtLeast(0)
+    }
+
+    val fpsOptimizerAdCredits: Flow<Int> = context.ludexDataStore.data.map { prefs ->
+        (prefs[fpsOptimizerAdCreditsKey] ?: 0).coerceAtLeast(0)
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -180,6 +190,42 @@ class ThemePreferences(private val context: Context) {
         context.ludexDataStore.edit { prefs ->
             prefs[followedStudioKeysKey] = keys
         }
+    }
+
+    suspend fun grantAiCoachAdCredit(): Int {
+        var updated = 1
+        context.ludexDataStore.edit { prefs ->
+            updated = ((prefs[aiCoachAdCreditsKey] ?: 0).coerceAtLeast(0) + 1)
+            prefs[aiCoachAdCreditsKey] = updated
+        }
+        return updated
+    }
+
+    suspend fun consumeAiCoachAdCredit(): Int {
+        var updated = 0
+        context.ludexDataStore.edit { prefs ->
+            updated = ((prefs[aiCoachAdCreditsKey] ?: 0) - 1).coerceAtLeast(0)
+            prefs[aiCoachAdCreditsKey] = updated
+        }
+        return updated
+    }
+
+    suspend fun grantFpsOptimizerAdCredit(): Int {
+        var updated = 1
+        context.ludexDataStore.edit { prefs ->
+            updated = ((prefs[fpsOptimizerAdCreditsKey] ?: 0).coerceAtLeast(0) + 1)
+            prefs[fpsOptimizerAdCreditsKey] = updated
+        }
+        return updated
+    }
+
+    suspend fun consumeFpsOptimizerAdCredit(): Int {
+        var updated = 0
+        context.ludexDataStore.edit { prefs ->
+            updated = ((prefs[fpsOptimizerAdCreditsKey] ?: 0) - 1).coerceAtLeast(0)
+            prefs[fpsOptimizerAdCreditsKey] = updated
+        }
+        return updated
     }
 
     private fun todayDateKey(): String =

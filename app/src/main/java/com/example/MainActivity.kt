@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.imageLoader
+import com.example.data.ads.StartIoAdManager
 import com.example.data.ai.GeminiGameService
 import com.example.data.local.LudexDatabase
 import com.example.data.local.ThemePreferences
@@ -43,6 +44,9 @@ class MainActivity : ComponentActivity() {
 
         // STEP 2: Enable full edge-to-edge drawing.
         enableEdgeToEdge()
+
+        // STEP 3: Initialize Start.io SDK (splash ads disabled).
+        StartIoAdManager.initialize(this)
 
         setContent {
             LudexRoot()

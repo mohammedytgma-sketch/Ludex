@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
@@ -32,6 +33,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -68,10 +70,14 @@ fun DeviceOptimizerCard(
     state: DeviceOptimizerUiState,
     onOptimize: (String) -> Unit,
     onUpgradeClick: () -> Unit,
+    adCredits: Int = 0,
+    isAdLoading: Boolean = false,
+    onWatchAdClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LudexThemeExtras.colors
     val focusManager = LocalFocusManager.current
+    val hasAccess = isPro || adCredits > 0
     val isMobile = dossier.isMobileGame()
     val presets = remember(dossier.id, isMobile) {
         if (isMobile) {
@@ -147,13 +153,22 @@ fun DeviceOptimizerCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = if (isPro) Icons.Rounded.WorkspacePremium else Icons.Rounded.Lock,
+                            imageVector = when {
+                                isPro -> Icons.Rounded.WorkspacePremium
+                                adCredits > 0 -> Icons.Rounded.PlayCircleOutline
+                                else -> Icons.Rounded.Lock
+                            },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            text = "PRO",
+                            text = when {
+                                isPro -> "PRO"
+                                adCredits == 1 -> stringResource(R.string.ads_credit_ready_badge)
+                                adCredits > 1 -> stringResource(R.string.ads_credits_ready_badge, adCredits)
+                                else -> "PRO"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -164,7 +179,7 @@ fun DeviceOptimizerCard(
                 }
             }
 
-            if (!isPro) {
+            if (!hasAccess) {
                 Text(
                     text = stringResource(R.string.pro_optimizer_locked_desc, dossier.title),
                     style = MaterialTheme.typography.bodySmall,
@@ -193,6 +208,43 @@ fun DeviceOptimizerCard(
                         }
                     }
                 }
+                OutlinedButton(
+                    onClick = onWatchAdClick,
+                    enabled = !isAdLoading,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("device_optimizer_watch_ad_button")
+                ) {
+                    if (isAdLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.ads_loading_ad),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayCircleOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.ads_watch_short_ad_cta),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
                 Button(
                     onClick = onUpgradeClick,
                     shape = RoundedCornerShape(12.dp),
@@ -206,7 +258,7 @@ fun DeviceOptimizerCard(
                         .testTag("device_optimizer_unlock_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Lock,
+                        imageVector = Icons.Rounded.WorkspacePremium,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -216,10 +268,43 @@ fun DeviceOptimizerCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
+                if (state is DeviceOptimizerUiState.Success) {
+                    DeviceOptimizationResultView(result = state.result)
+                }
                 return@Column
             }
 
-            // Unlocked Pro View: Quick device preset chips
+            if (!isPro && adCredits > 0) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("device_optimizer_ad_credit_ready_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayCircleOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.ads_optimizer_credit_ready_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+
+            // Unlocked View (Pro or single-use rewarded credit): Quick device preset chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

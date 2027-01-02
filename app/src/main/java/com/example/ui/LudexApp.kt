@@ -9,6 +9,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -59,13 +60,16 @@ import com.example.R
 import com.example.model.AppTab
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
+import com.example.data.ads.RewardedAdState
 import com.example.data.remote.AppUpdateUiState
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.LocalArtworkUrls
 import com.example.ui.components.LocalReportArtworkFailure
 import com.example.ui.components.LocalRequestArtwork
 import com.example.ui.components.ProPaywallSheet
+import com.example.ui.components.StartIoBannerBar
 import com.example.ui.components.ThemeSelectorSheet
+import com.example.ui.components.findActivity
 import com.example.ui.screens.CommunityScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.GameDetailScreen
@@ -190,9 +194,13 @@ fun LudexApp(
     val selectedNewsArticle by viewModel.selectedNewsArticle.collectAsStateWithLifecycle()
     val newsReaderState by viewModel.newsReaderState.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val aiCoachAdCredits by viewModel.aiCoachAdCredits.collectAsStateWithLifecycle()
+    val fpsOptimizerAdCredits by viewModel.fpsOptimizerAdCredits.collectAsStateWithLifecycle()
+    val rewardedAdState by viewModel.rewardedAdState.collectAsStateWithLifecycle()
 
     val effectiveAccent = if (isPro) selectedAccentTheme else AccentTheme.LIME
     val context = LocalContext.current
+    val hostActivity = remember(context) { context.findActivity() }
     val snackbarHostState = remember { SnackbarHostState() }
     val dismissLabel = stringResource(R.string.sync_error_dismiss)
 
@@ -271,6 +279,9 @@ fun LudexApp(
                         qaLoading = qaLoading,
                         qaError = qaError,
                         coachRemainingToday = coachRemainingToday,
+                        aiCoachAdCredits = aiCoachAdCredits,
+                        fpsOptimizerAdCredits = fpsOptimizerAdCredits,
+                        isRewardedAdLoading = rewardedAdState != RewardedAdState.IDLE,
                         deviceOptimizerState = deviceOptimizerState,
                         offlineSavedGuideIds = offlineSavedGuideIds,
                         onBack = { viewModel.closeGameDetail() },
@@ -281,6 +292,12 @@ fun LudexApp(
                         onGenerateDeepDive = { title -> viewModel.generateDeepDiveGuide(title) },
                         onToggleSaveGuideOffline = { title -> viewModel.toggleSaveGuideOffline(title) },
                         onOptimizeDevice = { device -> viewModel.optimizeForDevice(device) },
+                        onWatchAdForCoach = {
+                            hostActivity?.let { viewModel.watchAdForAiCoach(it) }
+                        },
+                        onWatchAdForOptimizer = {
+                            hostActivity?.let { viewModel.watchAdForFpsOptimizer(it) }
+                        },
                         onRetryDeals = { title -> viewModel.loadGameDeals(title, forceRefresh = true) },
                         onAssignList = { gameId, listName -> viewModel.assignCustomList(gameId, listName) },
                         onUpgradeClick = { viewModel.openPaywall() },
@@ -344,50 +361,55 @@ fun LudexApp(
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                             }
-                            Box(modifier = Modifier.weight(1f)) {
-                                TabContent(
-                                    activeTab = activeTab,
-                                    recentGames = recentGames,
-                                    bookmarkedGames = bookmarkedGames,
-                                    savedFilter = savedFilter,
-                                    searchQuery = searchQuery,
-                                    searchState = searchState,
-                                    recentSearches = recentSearches,
-                                    isPro = isPro,
-                                    selectedCustomList = selectedCustomList,
-                                    availableCustomLists = availableCustomLists,
-                                    selectedRecVibe = selectedRecVibe,
-                                    recommendationsState = recommendationsState,
-                                    discoverPlatformFilter = discoverPlatformFilter,
-                                    searchPlatformFilter = searchPlatformFilter,
-                                    selectedGenreFilter = selectedGenreFilter,
-                                    selectedSortOption = selectedSortOption,
-                                    autocompleteSuggestions = autocompleteSuggestions,
-                                    autocompleteLoading = autocompleteLoading,
-                                    discoverExtraGames = discoverExtraGames,
-                                    discoverLoadingMore = discoverLoadingMore,
-                                    discoverHasMore = discoverHasMore,
-                                    discoverLoadMoreError = discoverLoadMoreError,
-                                    themeMode = themeMode,
-                                    accentTheme = selectedAccentTheme,
-                                    offlineGuideCount = offlineSavedGuideIds.size,
-                                    isCheckingForUpdates = updateState is AppUpdateUiState.Checking,
-                                    communityFeedState = communityFeedState,
-                                    communityFilter = communityFilter,
-                                    isPublishingPost = isPublishingPost,
-                                    communityPublishError = communityPublishError,
-                                    activeCommentsPost = activeCommentsPost,
-                                    communityComments = communityComments,
-                                    isCommentsLoading = isCommentsLoading,
-                                    isSendingComment = isSendingComment,
-                                    discoverSubTab = discoverSubTab,
-                                    followedStudioKeys = followedStudioKeys,
-                                    activeStudioFilterKey = activeStudioFilterKey,
-                                    studioNewsState = studioNewsState,
-                                    appearance = appearance,
-                                    onSignOut = onSignOut,
-                                    viewModel = viewModel
-                                )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    TabContent(
+                                        activeTab = activeTab,
+                                        recentGames = recentGames,
+                                        bookmarkedGames = bookmarkedGames,
+                                        savedFilter = savedFilter,
+                                        searchQuery = searchQuery,
+                                        searchState = searchState,
+                                        recentSearches = recentSearches,
+                                        isPro = isPro,
+                                        selectedCustomList = selectedCustomList,
+                                        availableCustomLists = availableCustomLists,
+                                        selectedRecVibe = selectedRecVibe,
+                                        recommendationsState = recommendationsState,
+                                        discoverPlatformFilter = discoverPlatformFilter,
+                                        searchPlatformFilter = searchPlatformFilter,
+                                        selectedGenreFilter = selectedGenreFilter,
+                                        selectedSortOption = selectedSortOption,
+                                        autocompleteSuggestions = autocompleteSuggestions,
+                                        autocompleteLoading = autocompleteLoading,
+                                        discoverExtraGames = discoverExtraGames,
+                                        discoverLoadingMore = discoverLoadingMore,
+                                        discoverHasMore = discoverHasMore,
+                                        discoverLoadMoreError = discoverLoadMoreError,
+                                        themeMode = themeMode,
+                                        accentTheme = selectedAccentTheme,
+                                        offlineGuideCount = offlineSavedGuideIds.size,
+                                        isCheckingForUpdates = updateState is AppUpdateUiState.Checking,
+                                        communityFeedState = communityFeedState,
+                                        communityFilter = communityFilter,
+                                        isPublishingPost = isPublishingPost,
+                                        communityPublishError = communityPublishError,
+                                        activeCommentsPost = activeCommentsPost,
+                                        communityComments = communityComments,
+                                        isCommentsLoading = isCommentsLoading,
+                                        isSendingComment = isSendingComment,
+                                        discoverSubTab = discoverSubTab,
+                                        followedStudioKeys = followedStudioKeys,
+                                        activeStudioFilterKey = activeStudioFilterKey,
+                                        studioNewsState = studioNewsState,
+                                        appearance = appearance,
+                                        onSignOut = onSignOut,
+                                        viewModel = viewModel
+                                    )
+                                }
+                                if (!isPro) {
+                                    StartIoBannerBar(isPro = false)
+                                }
                             }
                         }
                     } else {
@@ -405,7 +427,10 @@ fun LudexApp(
                                 }
                             },
                             bottomBar = {
-                                Box {
+                                Column {
+                                    if (!isPro) {
+                                        StartIoBannerBar(isPro = false)
+                                    }
                                     HorizontalDivider(color = ext.subtleDivider)
                                     NavigationBar(
                                         containerColor = MaterialTheme.colorScheme.surface,

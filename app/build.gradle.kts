@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.ludex.kqvrmn"
     minSdk = 24
     targetSdk = 37
-    versionCode = 16
-    versionName = "1.3.0"
+    versionCode = 17
+    versionName = "1.4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -117,6 +117,7 @@ dependencies {
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.startapp.inapp.sdk)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

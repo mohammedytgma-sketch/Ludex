@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.app.Activity
 import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -7,6 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.CURRENT_APP_VERSION
 import com.example.data.SubscriptionConfig
+import com.example.data.ads.RewardedAdState
+import com.example.data.ads.StartIoAdManager
 import com.example.data.local.ThemePreferences
 import com.example.data.remote.ApkInstallResult
 import com.example.data.remote.AppUpdateInfo
@@ -148,6 +151,15 @@ class LudexViewModel(
     ) { pro, used ->
         if (pro) Int.MAX_VALUE else (SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT - used).coerceAtLeast(0)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT)
+
+    val aiCoachAdCredits: StateFlow<Int> = themePreferences.aiCoachAdCredits
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val fpsOptimizerAdCredits: StateFlow<Int> = themePreferences.fpsOptimizerAdCredits
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    private val _rewardedAdState = MutableStateFlow(RewardedAdState.IDLE)
+    val rewardedAdState: StateFlow<RewardedAdState> = _rewardedAdState.asStateFlow()
 
     private val _isUpdatingPro = MutableStateFlow(false)
     val isUpdatingPro: StateFlow<Boolean> = _isUpdatingPro.asStateFlow()
@@ -1280,9 +1292,41 @@ class LudexViewModel(
         }
     }
 
+    fun watchAdForAiCoach(activity: Activity) {
+        if (isPro.value || _rewardedAdState.value != RewardedAdState.IDLE) return
+        StartIoAdManager.loadAndShowRewardedVideo(
+            activity = activity,
+            onStateChanged = { state -> _rewardedAdState.value = state },
+            onRewardEarned = {
+                viewModelScope.launch {
+                    themePreferences.grantAiCoachAdCredit()
+                    _updateMessage.value = "Unlocked 1 free AI Game Coach question!"
+                }
+            },
+            onMessage = { msg -> _updateMessage.value = msg }
+        )
+    }
+
+    fun watchAdForFpsOptimizer(activity: Activity) {
+        if (isPro.value || _rewardedAdState.value != RewardedAdState.IDLE) return
+        StartIoAdManager.loadAndShowRewardedVideo(
+            activity = activity,
+            onStateChanged = { state -> _rewardedAdState.value = state },
+            onRewardEarned = {
+                viewModelScope.launch {
+                    themePreferences.grantFpsOptimizerAdCredit()
+                    _updateMessage.value = "Unlocked 1 free FPS Optimizer run!"
+                }
+            },
+            onMessage = { msg -> _updateMessage.value = msg }
+        )
+    }
+
     fun optimizeForDevice(deviceName: String) {
-        if (!isPro.value) {
-            openPaywall("Device FPS & graphics settings optimization is exclusive to Ludex Pro.")
+        val currentIsPro = isPro.value
+        val useAdCredit = !currentIsPro && fpsOptimizerAdCredits.value > 0
+        if (!currentIsPro && !useAdCredit) {
+            openPaywall("Device FPS & graphics settings optimization is exclusive to Ludex Pro. Watch a short ad for 1 free use or upgrade.")
             return
         }
         val cleanDevice = deviceName.trim()
@@ -1299,6 +1343,9 @@ class LudexViewModel(
                     gameGenres = dossier.genres,
                     gamePlatforms = dossier.platforms
                 )
+                if (useAdCredit) {
+                    themePreferences.consumeFpsOptimizerAdCredit()
+                }
                 _deviceOptimizerState.value = DeviceOptimizerUiState.Success(result)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Device optimization timed out for ${dossier.title} on $cleanDevice", e)
@@ -2048,10 +2095,12 @@ class LudexViewModel(
         if (question.isEmpty() || _qaLoading.value) return
 
         val currentIsPro = isPro.value
-        if (!currentIsPro && aiCoachUsedToday.value >= SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT) {
+        val overDailyLimit = !currentIsPro && aiCoachUsedToday.value >= SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT
+        val useAdCredit = overDailyLimit && aiCoachAdCredits.value > 0
+        if (overDailyLimit && !useAdCredit) {
             openPaywall(
                 "You've used all ${SubscriptionConfig.FREE_AI_COACH_DAILY_LIMIT} free AI Game Coach questions for today. " +
-                    "Upgrade to Ludex Pro for unlimited questions and priority fast responses."
+                    "Watch a short ad for 1 free use or upgrade to Ludex Pro for unlimited questions."
             )
             return
         }
@@ -2100,9 +2149,13 @@ class LudexViewModel(
                     )
                 }
                 if (fullText.isNotBlank()) {
-                    // Only count toward the daily free quota once an answer actually succeeds
+                    // Only consume quota or ad credit once an answer actually succeeds
                     if (!currentIsPro) {
-                        themePreferences.recordAiCoachQuestionAsked()
+                        if (useAdCredit) {
+                            themePreferences.consumeAiCoachAdCredit()
+                        } else {
+                            themePreferences.recordAiCoachQuestionAsked()
+                        }
                     }
                 } else {
                     _qaError.value = "Received an empty answer. Please rephrase your question."

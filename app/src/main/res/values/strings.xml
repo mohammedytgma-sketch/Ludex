@@ -356,4 +356,11 @@
     <string name="news_reader_view_original">View Original Source</string>
     <string name="news_reader_ai_disclaimer">Formatted with AI from the article’s public content for clutter-free reading.</string>
     <string name="news_reader_retry">Retry</string>
+    <string name="ads_watch_short_ad_cta">Watch Short Ad (1 Free Use)</string>
+    <string name="ads_loading_ad">Loading ad…</string>
+    <string name="ads_credit_ready_badge">1 Free Use</string>
+    <string name="ads_credits_ready_badge">%1$d Free Uses</string>
+    <string name="ads_coach_credit_ready_hint">Reward unlocked — you have %1$d free AI Game Coach question ready.</string>
+    <string name="ads_optimizer_credit_ready_hint">Reward unlocked — pick a device below to run 1 free FPS optimization.</string>
+    <string name="ads_banner_cd">Sponsored banner</string>
 </resources>

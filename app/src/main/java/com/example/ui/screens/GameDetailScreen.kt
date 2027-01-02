@@ -125,6 +125,9 @@ fun GameDetailScreen(
     qaLoading: Boolean,
     qaError: String?,
     coachRemainingToday: Int = 3,
+    aiCoachAdCredits: Int = 0,
+    fpsOptimizerAdCredits: Int = 0,
+    isRewardedAdLoading: Boolean = false,
     deviceOptimizerState: DeviceOptimizerUiState = DeviceOptimizerUiState.Idle,
     offlineSavedGuideIds: Set<String> = emptySet(),
     onBack: () -> Unit,
@@ -135,6 +138,8 @@ fun GameDetailScreen(
     onGenerateDeepDive: (String) -> Unit,
     onToggleSaveGuideOffline: (String) -> Unit = {},
     onOptimizeDevice: (String) -> Unit = {},
+    onWatchAdForCoach: () -> Unit = {},
+    onWatchAdForOptimizer: () -> Unit = {},
     onRetryDeals: (String) -> Unit,
     onAssignList: (String, String) -> Unit,
     onUpgradeClick: () -> Unit,
@@ -324,12 +329,17 @@ fun GameDetailScreen(
                         qaLoading = qaLoading,
                         qaError = qaError,
                         coachRemainingToday = coachRemainingToday,
+                        aiCoachAdCredits = aiCoachAdCredits,
+                        fpsOptimizerAdCredits = fpsOptimizerAdCredits,
+                        isRewardedAdLoading = isRewardedAdLoading,
                         deviceOptimizerState = deviceOptimizerState,
                         isGuideSavedOffline = detailState.dossier.id in offlineSavedGuideIds,
                         onOpenSimilarGame = onOpenSimilarGame,
                         onGenerateDeepDive = { onGenerateDeepDive(detailState.dossier.title) },
                         onToggleSaveGuideOffline = { onToggleSaveGuideOffline(detailState.dossier.title) },
                         onOptimizeDevice = onOptimizeDevice,
+                        onWatchAdForCoach = onWatchAdForCoach,
+                        onWatchAdForOptimizer = onWatchAdForOptimizer,
                         onRetryDeals = { onRetryDeals(detailState.dossier.title) },
                         onAssignList = { listName -> onAssignList(detailState.dossier.id, listName) },
                         onUpgradeClick = onUpgradeClick,
@@ -519,12 +529,17 @@ private fun DetailContent(
     qaLoading: Boolean,
     qaError: String?,
     coachRemainingToday: Int,
+    aiCoachAdCredits: Int,
+    fpsOptimizerAdCredits: Int,
+    isRewardedAdLoading: Boolean,
     deviceOptimizerState: DeviceOptimizerUiState,
     isGuideSavedOffline: Boolean,
     onOpenSimilarGame: (String) -> Unit,
     onGenerateDeepDive: () -> Unit,
     onToggleSaveGuideOffline: () -> Unit,
     onOptimizeDevice: (String) -> Unit,
+    onWatchAdForCoach: () -> Unit,
+    onWatchAdForOptimizer: () -> Unit,
     onRetryDeals: () -> Unit,
     onAssignList: (String) -> Unit,
     onUpgradeClick: () -> Unit,
@@ -861,24 +876,30 @@ private fun DetailContent(
                     dossier = dossier,
                     isPro = isPro,
                     remainingQuestions = coachRemainingToday,
+                    adCredits = aiCoachAdCredits,
+                    isAdLoading = isRewardedAdLoading,
                     qaMessages = qaMessages,
                     qaLoading = qaLoading,
                     qaError = qaError,
                     onAskQuestion = onAskQuestion,
                     onRetryLastQuestion = onRetryLastQuestion,
                     onClearChat = onClearQaChat,
-                    onUpgradeClick = onUpgradeClick
+                    onUpgradeClick = onUpgradeClick,
+                    onWatchAdClick = onWatchAdForCoach
                 )
             }
 
-            // Device FPS & Graphics Settings Optimizer (Ludex Pro Exclusive)
+            // Device FPS & Graphics Settings Optimizer (Ludex Pro Exclusive or 1 Free Ad Use)
             item {
                 DeviceOptimizerCard(
                     dossier = dossier,
                     isPro = isPro,
+                    adCredits = fpsOptimizerAdCredits,
+                    isAdLoading = isRewardedAdLoading,
                     state = deviceOptimizerState,
                     onOptimize = onOptimizeDevice,
-                    onUpgradeClick = onUpgradeClick
+                    onUpgradeClick = onUpgradeClick,
+                    onWatchAdClick = onWatchAdForOptimizer
                 )
             }
 
